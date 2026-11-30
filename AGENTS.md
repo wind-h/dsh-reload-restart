@@ -11,7 +11,7 @@
 | `assets/restart-app.mjs` | 独立接手进程：关壳 → 等端口释放 → 清 Cookie → 重新拉起 exe |
 | `package.json` / `cordis.patch.yml` / `locale/*.json` / `icon.svg` / `docs/DETAIL.md` | bundle 元数据与文档 |
 
-DSH 插件机制参考：DSH 工作区根目录下的 `docs/`（从 app.asar 提取的官方文档）、`template/`（官方插件模板）、`research/`（从 app.asar 提取的关键源码）。
+DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开发指南，含 bundle 骨架、slot、UI→宿主桥接、环境陷阱与已否决方案）；官方文档在 app.asar 内 `dsh/docs/`，社区文档见 deepseekplugins.org/zh/docs。
 
 ## 架构不变量（改代码前必读，违反会直接破坏功能）
 
@@ -45,7 +45,7 @@ DSH 插件机制参考：DSH 工作区根目录下的 `docs/`（从 app.asar 提
 
 - **edit 工具参数是原样文本**：文件里是 `\n`（单反斜杠）转义时，old_string 就写单反斜杠；`ops_inspect` 的显示会把反斜杠 repr 成 `\\`，照抄显示文本会匹配失败。
 - 本机 bash 是 winuxcmd：`cmd /c` 用**单斜杠**；`cmd //c` 会进交互模式。
-- 读 DSH 源码用工作区根目录的 asar 提取脚本 `asar_tool.py`（用法 `asar_tool.py <asar> grep|read|extract <prefix> <pattern> [cap]`，第 5 个参数是**每文件字节上限**不是条数）。
+- 读 DSH 源码需自行从 app.asar 提取（工作区根目录的 `asar_tool.py` 提取脚本已随工作区清理删除；重新写一个即可，asar 格式：8 字节头 + JSON 索引，按 size 偏移定位）。
 - `cordis_inspect_query` 的目录类调用必须**完全省略 input**；带 input 会报 "input must be an object"。
 - 桌面 GUI 有认证，外部浏览器打不开（只显示 authentication required）；视觉验证只能靠用户截图。
 - 安装产物在 `%DSH_HOME%\profiles\desktop\.plugin-manager\`，不要手改。
