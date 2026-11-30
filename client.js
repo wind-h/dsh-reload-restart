@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
 
     const RESTART_URL = '/dsh-reload-restart/restart'
     const PING_URL = '/dsh-reload-restart/ping'
-    const CLIENT_VERSION = '1.9.0'
+    const CLIENT_VERSION = '1.10.0'
 
     function api(path) {
       const relative = String(path).replace(/^\/+/, '')

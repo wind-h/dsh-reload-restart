@@ -9,9 +9,15 @@
  * 进程能弹框。随后本脚本把应用 exe 重新拉起。
  *
  * 本脚本必须用应用的 exe 以 ELECTRON_RUN_AS_NODE=1 方式运行（父进程传好环境），
- * 全程 detached + windowsHide，没有 cmd、没有可见窗口。
+ * 全程 detached，没有 cmd、没有可见窗口。
+ *
+ * 跨平台：Windows / macOS / Linux 桌面版走同一条流程（process.kill 在 win 上是
+ * TerminateProcess，在 mac/linux 上是 SIGTERM 优雅退出，正好合适）；差异点只有
+ * 两处——Chromium 用户数据目录位置（见 pruneAuthCookies）和拉起入口（Linux
+ * AppImage 必须用 APPIMAGE 变量，见 launchTarget）。mac/Linux 未实机验证。
  *
  * 参数：node restart-app.mjs <主进程PID> <exe路径> <内核PID> <web端口> <日志路径> <延迟ms>
+ * exe 路径传宿主内核的 process.execPath（macOS 即 <app>.app/Contents/MacOS/<二进制>）。
  */
 
 import { spawn } from 'node:child_process'
@@ -55,6 +61,7 @@ function portOpen() {
   })
 }
 
+// win = TerminateProcess（立即）；mac/linux = SIGTERM（主进程会优雅退出，正好）。
 function kill(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return
   try {
@@ -106,7 +113,13 @@ async function pruneAuthCookies() {
     const { join } = await import('node:path')
     const { homedir } = await import('node:os')
     const { existsSync, copyFileSync } = await import('node:fs')
-    const dbPath = join(homedir(), 'AppData', 'Roaming', '@deepseek-ai', 'dsh-desktop', 'Network', 'Cookies')
+    // Chromium 用户数据目录按平台：win = %APPDATA%，mac = ~/Library/Application Support，linux = ~/.config
+    const dataRoot = process.platform === 'win32'
+      ? join(homedir(), 'AppData', 'Roaming')
+      : process.platform === 'darwin'
+        ? join(homedir(), 'Library', 'Application Support')
+        : join(homedir(), '.config')
+    const dbPath = join(dataRoot, '@deepseek-ai', 'dsh-desktop', 'Network', 'Cookies')
     if (!existsSync(dbPath)) {
       log('cookie db missing, skip')
       return
@@ -158,10 +171,18 @@ if (!exePath) {
   log('no exe path, stop')
   process.exit(1)
 }
+// Linux AppImage 场景：宿主的 process.execPath 指向挂载点内部（/tmp/.mount_*），
+// 应用被杀后挂载点消失、该路径失效；AppImage 运行时导出的 APPIMAGE 变量才是
+// 稳定入口（Electron 规范行为）。其余平台直接用 exe（macOS 上是 .app 内的二进制，
+// Electron 自家的 app.relaunch() 也是这么拉起的，Dock 激活正常）。
+function launchTarget() {
+  if (process.platform === 'linux' && process.env.APPIMAGE) return process.env.APPIMAGE
+  return exePath
+}
 function launchApp(label) {
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
-  const child = spawn(exePath, [], { detached: true, stdio: 'ignore', windowsHide: false, env })
+  const child = spawn(launchTarget(), [], { detached: true, stdio: 'ignore', windowsHide: false, env })
   child.on('error', (error) => log(`${label} spawn failed: ${error.message}`))
   child.unref()
   log(`${label} spawned exe pid=${String(child.pid)}`)

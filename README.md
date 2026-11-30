@@ -18,8 +18,8 @@ dsh plugin add github:wind-h/dsh-reload-restart
 
 ## 要求
 
-- Windows 桌面版 DeepSeek Harness。
-- Web / Linux 下载版没有应用壳，「重启」会提示不可用，「刷新」不受影响。
+- 桌面版 DeepSeek Harness。Windows 上完整验证；macOS / Linux（含 AppImage）走同一条重启流水线，代码已适配但未实机验证，遇到问题欢迎提 issue。
+- Web 版没有应用壳，「重启」会提示不可用，「刷新」不受影响。
 
 ## 卸载
 

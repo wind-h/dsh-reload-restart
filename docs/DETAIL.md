@@ -33,4 +33,6 @@
 
 ## 平台
 
-- 目标：桌面版 DeepSeek Harness（Windows，GUI 由本机 HTTP 服务器提供）。
+- Windows：完整验证（本插件的开发环境即 Windows）。
+- macOS / Linux：1.10.0 起走同一条重启流水线；差异点仅两处——Chromium 用户数据目录（mac = `~/Library/Application Support/@deepseek-ai/dsh-desktop`，linux = `~/.config/@deepseek-ai/dsh-desktop`）和拉起入口（Linux AppImage 用 `APPIMAGE` 环境变量，其余平台直接拉起宿主内核的 `process.execPath`）。`process.kill` 在 mac/linux 上是 SIGTERM，主进程会优雅退出。未实机验证，问题请提 issue。
+- Web 版没有应用壳，重启路由返回 400；「刷新」不受影响。
