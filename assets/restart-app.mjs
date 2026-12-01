@@ -20,16 +20,26 @@
  *
  * 参数：node restart-app.mjs <主进程PID> <exe路径> <内核PID> <web端口> <日志路径> <延迟ms>
  * exe 路径传宿主内核的 process.execPath（macOS 即 <app>.app/Contents/MacOS/<二进制>）。
+ * 拉起前会在主进程还活着时查它的原始命令行（Win32_Process / ps / /proc，见 argv.mjs），
+ * 按原参数重新拉起；查不到就退回裸 exe 拉起，绝不因查询失败阻塞重启。唯一例外：
+ * win32 ExecutablePath 失配＝PID 复用证据，中止重启（exit 1），绝不误杀无关进程。
  */
 
 import { spawn } from 'node:child_process'
 import { connect } from 'node:net'
+import { isFatalExeMismatch, resolveOriginalArgs } from './argv.mjs'
 import { appendFileSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const [parentPid, exePath, hostPid, portArg, logPath, delayArg] = process.argv.slice(2)
-const port = Number(portArg || 0)
-const delayMs = Math.min(600000, Math.max(0, Number(delayArg || 1200)))
+// Number() 对非数字串得 NaN：sleep(NaN) 会立即触发（掐断响应）、端口比对永不
+// 匹配白等 12 秒。参数来自宿主半边不会错，但这里做防御性守卫。
+const toNumber = (value, fallback) => {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : fallback
+}
+const port = toNumber(portArg, 0)
+const delayMs = Math.min(600000, Math.max(0, toNumber(delayArg, 1200)))
 
 // 日志上限 256KB，超限轮转为 .old（与宿主半边的 diag 日志同策略）。
 const LOG_CAP = 256 * 1024
@@ -75,6 +85,25 @@ function kill(pid) {
 
 log(`start parent=${parentPid} host=${hostPid} exe=${exePath} delay=${delayMs}ms`)
 
+// 0) 抢在杀进程之前查主进程的原始命令行：重启后按原参数拉起（用户带自定义
+//    参数启动的应用，重启后不得悄悄丢掉）。此刻进程还活着，WMI/ps//proc 都
+//    拿得到；查询失败绝不阻塞重启——退回「裸 exe 拉起」的历史行为。
+//    唯一例外：win32 ExecutablePath 失配＝OS 记录的映像路径不是目标 exe，
+//    几乎必然是 PID 复用（原主进程已死、pid 被无关进程占走），杀下去是误杀
+//    无辜——中止整轮重启（exit 1，宿主半边的 exit 非 0 钩子会重开一次性闸，
+//    用户可以直接再点一次）。
+const original = resolveOriginalArgs(Number(parentPid), exePath)
+const launchArgs = original.args ?? []
+if (original.args === null) {
+  if (isFatalExeMismatch(original.why)) {
+    log(`parent pid ${parentPid} no longer runs ${exePath} (${original.why}) — possible pid reuse, aborting restart`)
+    process.exit(1)
+  }
+  log(`original args unavailable (${original.why}); relaunching bare exe`)
+} else {
+  log(`original args preserved via ${original.how}: ${JSON.stringify(original.args)}`)
+}
+
 // 1) 等调用方把 HTTP 响应交回去（否则用户会看到连接被掐断）。
 await sleep(delayMs)
 
@@ -115,12 +144,14 @@ async function pruneAuthCookies() {
     const { join } = await import('node:path')
     const { homedir } = await import('node:os')
     const { existsSync, copyFileSync } = await import('node:fs')
-    // Chromium 用户数据目录按平台：win = %APPDATA%，mac = ~/Library/Application Support，linux = ~/.config
+    // Chromium 用户数据目录按平台（数据目录被重定位时遵循标准环境变量，缺省再落回 home）：
+    // win = %APPDATA%，linux = $XDG_CONFIG_HOME（Chromium 的配置目录本身尊重它）；
+    // mac = ~/Library/Application Support（无环境变量覆盖机制）
     const dataRoot = process.platform === 'win32'
-      ? join(homedir(), 'AppData', 'Roaming')
+      ? (process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'))
       : process.platform === 'darwin'
         ? join(homedir(), 'Library', 'Application Support')
-        : join(homedir(), '.config')
+        : (process.env.XDG_CONFIG_HOME || join(homedir(), '.config'))
     const dbPath = join(dataRoot, '@deepseek-ai', 'dsh-desktop', 'Network', 'Cookies')
     if (!existsSync(dbPath)) {
       log('cookie db missing, skip')
@@ -184,7 +215,7 @@ function launchTarget() {
 function launchApp(label) {
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
-  const child = spawn(launchTarget(), [], { detached: true, stdio: 'ignore', windowsHide: false, env })
+  const child = spawn(launchTarget(), launchArgs, { detached: true, stdio: 'ignore', windowsHide: false, env })
   child.on('error', (error) => log(`${label} spawn failed: ${error.message}`))
   child.unref()
   log(`${label} spawned exe pid=${String(child.pid)}`)

@@ -15,24 +15,26 @@
 - 「重启」先弹应用原生样式的确认框，再 `GET /dsh-reload-restart/ping` 探测宿主半边，最后 `POST /dsh-reload-restart/restart`（仅接受本机回环请求；非 POST 返回 405，可作存活探测）。确认框与错误提示都使用应用自带 UI 套件 `@deepseek-ai/dsh-client-ui-primitives` 的 `Modal` / `Button`（客户端 bundle 基础 require 表成员），样式随应用主题；组件缺失时回退到 `window.confirm` / `window.alert`。
 - 主机半部收到重启请求后，**分离拉起 `assets/restart-app.mjs` 接手**（用应用 exe 自身以 `ELECTRON_RUN_AS_NODE=1` 运行——纯 Node 模式，全程无 cmd、无可见窗口）：
 
-  1. 等 0.2 秒（足够把 HTTP 响应交回去，避免用户看到连接被掐断）；
-  2. **精准 kill Electron 主进程 PID**（宿主内核的 `process.ppid`）——主进程一死，内核收到 IPC 断开走自己的优雅收尾，而弹「致命错误」恢复框的逻辑在主进程里，所以没有任何框会弹出；
-  3. 等 Web 端口释放（12 秒兜底补杀内核），避免新实例撞端口；
-  4. 清理累积的 `dsh-auth-%` 会话 Cookie（桌面版每次启动换端口，Cookie 按域名累积，攒多了请求头超 16KB 会导致认证失败；超过 30 条时清理一次并先备份）；
-  5. 摘掉 `ELECTRON_RUN_AS_NODE` 后重新拉起应用 exe，确认进程稳定存活，失败自动重试一次。
+  1. 校验主进程身份并查询原始命令行（`assets/argv.mjs`，此刻主进程还活着；Windows 的 ExecutablePath 失配＝PID 复用证据，**直接中止整轮重启**，绝不误杀无关进程）；
+  2. 等 0.2 秒（足够把 HTTP 响应交回去，避免用户看到连接被掐断）；
+  3. **精准 kill Electron 主进程 PID**（宿主内核的 `process.ppid`）——主进程一死，内核收到 IPC 断开走自己的优雅收尾，而弹「致命错误」恢复框的逻辑在主进程里，所以没有任何框会弹出；
+  4. 等 Web 端口释放（12 秒兜底补杀内核），避免新实例撞端口；
+  5. 清理累积的 `dsh-auth-%` 会话 Cookie（桌面版每次启动换端口，Cookie 按域名累积，攒多了请求头超 16KB 会导致认证失败；超过 30 条时清理一次并先备份）；
+  6. 摘掉 `ELECTRON_RUN_AS_NODE` 后重新拉起应用 exe（拉起参数为主进程的原始命令行参数，见下），确认进程稳定存活，失败自动重试一次。
 
 - 日志写入 `DSH_HOME\logs\dsh-reload-restart-restart.log`；另有诊断日志 `DSH_HOME\logs\dsh-reload-restart-diag.log`（记录客户端版本上报与重启点击各阶段探针，便于远程排查）。
 - 接手失败的兜底：内核发出自身 shutdown 消息后退出——这会弹应用原生的恢复对话框，其中「重启」按钮即是应用自己的重启路径（丑但不卡死）。
 - 应用可执行文件来自宿主进程自身的 `process.execPath`（桌面端即应用 exe）。
+- 重启保留原始命令行参数：worker 在杀主进程前查询其创建时的完整命令行（Windows 用 WMI `Win32_Process`，macOS 用 `ps`，Linux 直接读 `/proc/<pid>/cmdline`），校验可执行文件确实是本应用后按原参数重新拉起——带自定义参数（快捷方式参数、调试开关等）启动的应用重启后不丢参数。查询失败一律退回裸 exe 拉起，绝不阻塞重启；唯一例外是 Windows 的 ExecutablePath 失配（OS 记录的映像路径不是目标 exe，即 PID 复用证据）：视为身份校验失败，worker 直接中止重启（exit 1，宿主重开一次性闸可重试）；ExecutablePath 查询不到（受保护进程/权限不足）不算失配，与 POSIX 的 argv[0] 失配一样只是软失败（脚本 / wrapper 改写 argv[0] 属正常），照常重启。解析逻辑在 `assets/argv.mjs`，与 `test/worker-selftest.mjs` 共用同一份实现（场景 0 单元断言、版本同步断言、场景 D 复用防护在 Windows 本机即可跑，场景 C 端到端覆盖参数保留）。
 
 ## 注意事项
 
 - 重启按「关壳、让内核优雅退出」的顺序收尾；不会等后台任务确认收尾，会话数据由会话持久化保留。
-- 该路由只接受本机回环请求；重启接口还要求自定义请求头 `x-dsh-reload-restart: restart`（浏览器跨站表单带不了这个头，跨站 fetch 带自定义头会被 CORS 预检拦下），防止恶意网页从浏览器直接触发重启。仍请注意勿将 Web 界面暴露到不可信网络。
+- 该路由只接受本机回环请求；重启接口还要求自定义请求头 `x-dsh-reload-restart: restart`（浏览器跨站表单带不了这个头，跨站 fetch 带自定义头会被 CORS 预检拦下），并有第四道判据 `Sec-Fetch-Site`：跨站 fetch 必带 `Sec-Fetch-Site: cross-site`（浏览器强制附加、JS 不可伪造），带非同源值直接 403——桌面壳的 `dsh-app://` 页面不带此头，缺失一律放行。多重防线防止恶意网页从浏览器直接触发重启。仍请注意勿将 Web 界面暴露到不可信网络。
 - 卸载本插件即移除按钮与路由；日志与 Cookie 备份分别保留在 `DSH_HOME\logs` 与 `%APPDATA%\@deepseek-ai\dsh-desktop\Network` 下，可手动删除。
 
 ## 平台
 
 - Windows：完整验证（本插件的开发环境即 Windows）。
-- macOS / Linux：1.10.0 起走同一条重启流水线；差异点仅两处——Chromium 用户数据目录（mac = `~/Library/Application Support/@deepseek-ai/dsh-desktop`，linux = `~/.config/@deepseek-ai/dsh-desktop`）和拉起入口（Linux AppImage 用 `APPIMAGE` 环境变量，其余平台直接拉起宿主内核的 `process.execPath`）。`process.kill` 在 mac/linux 上是 SIGTERM，主进程会优雅退出。未实机验证，问题请提 issue。
+- macOS / Linux：1.10.0 起走同一条重启流水线；差异点仅两处——Chromium 用户数据目录（mac = `~/Library/Application Support/@deepseek-ai/dsh-desktop`，linux = `~/.config/@deepseek-ai/dsh-desktop`；数据目录被重定位时 worker 遵循 `%APPDATA%` / `$XDG_CONFIG_HOME`，未设置则用上述默认）和拉起入口（Linux AppImage 用 `APPIMAGE` 环境变量，其余平台直接拉起宿主内核的 `process.execPath`）。`process.kill` 在 mac/linux 上是 SIGTERM，主进程会优雅退出。未实机验证，问题请提 issue。
 - Web 版没有应用壳，重启路由返回 400；「刷新」不受影响。

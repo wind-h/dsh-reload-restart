@@ -8,7 +8,8 @@
 | --- | --- |
 | `index.js` | 宿主半边（真实 Node ESM）。注册回环路由 `GET /dsh-reload-restart/ping` 与 `POST /dsh-reload-restart/restart`，接手时 detached 拉起 worker |
 | `client.js` | 客户端半边（`window.__ModuleLoader__.load`）。往 preload 建的菜单栏 shadow root 里挂按钮；确认框用应用自带 `@deepseek-ai/dsh-client-ui-primitives` 的 `Modal`/`Button` |
-| `assets/restart-app.mjs` | 独立接手进程：关壳 → 等端口释放 → 清 Cookie → 重新拉起 exe |
+| `assets/restart-app.mjs` | 独立接手进程：查并校验主进程身份 → 保留原命令行 → 关壳 → 等端口释放 → 清 Cookie → 按原参数拉起 exe |
+| `assets/argv.mjs` | 命令行查询助手（WMI/ps//proc）：`resolveOriginalArgs` 查父进程原始 argv，`sameExe` 校验可执行文件身份（防 PID 复用），`isFatalExeMismatch` 判定必须中止重启的强失配 |
 | `package.json` / `cordis.patch.yml` / `locale/*.json` / `icon.svg` / `docs/DETAIL.md` | bundle 元数据与文档 |
 
 DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开发指南，含 bundle 骨架、slot、UI→宿主桥接、环境陷阱与已否决方案）；官方文档在 app.asar 内 `dsh/docs/`，社区文档见 deepseekplugins.org/zh/docs。
@@ -19,17 +20,18 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 2. **worker 重新拉起 exe 前必须从环境里删掉 `ELECTRON_RUN_AS_NODE`**（worker 自己靠它跑在 Node 模式；漏删则新实例变裸 node，应用关了不回来）。
 3. **HTTP handler 永远不 await worker**：spawn + unref 后立即回 200；`restart-app.mjs` 开头 sleep（现 200ms）就是给响应刷回留的余量。
 4. **一次性闸 `restartArmed`**：POST 处理是同步 check-arm-send，无双重 worker 竞态；worker `exit` 码非 0 必须 `restartArmed = false`（接手失败时允许重试，否则按钮变砖，只会拿到静默 `mode:'already'`）。
-5. **安全三件套**：回环校验（`isLocal`）→ POST-only → 自定义头 `x-dsh-reload-restart: restart`。缺一不可。
-6. **确认框按钮放 `Modal` 的 children 里，不放 footer 插槽**（footer 位于 Modal 的「外部点击」判定区外，点击会先触发 onClose）。
-7. **弹窗 Promise 结算顺序**：`settle()` 必须**先 `dialogState = null` 再 `publishDialog(null)`**——否则 publishDialog 的「顶掉旧弹窗」逻辑会抢先用 false 结算当前 Promise（v1.4.7 修过的真实 bug：所有按钮点击都静默变「取消」）。
-8. **刷新不做任何预检**：`location.reload()` 本身就是纠正过期插件清单快照的手段；v1.4.3 删掉过启动快照探测（会造成「旧客户端拦住刷新、只能重启」的死锁）。
-9. **界面文案一律走 `client.js` 的 `LOCALES` 字典**，不许硬编码中文。语言语义与桌面壳一致（preload 的 `resolveDesktopLocale`）：源是 `<html lang>`，主子标签匹配，`zh` → zh-CN，其余 → en；`apply()` 里的 MutationObserver 监听 lang 属性变化实时刷新按钮文案。
+5. **安全三件套**：回环校验（`isLocal`）→ POST-only → 自定义头 `x-dsh-reload-restart: restart`。缺一不可。另有第四道 `Sec-Fetch-Site` 判据（跨站 fetch 必带 `cross-site`，浏览器强制附加、JS 不可伪造；桌面壳 `dsh-app://` 页面不带此头，缺失一律放行）。
+6. **杀进程前必须校验主进程身份**：worker 先查父进程 ExecutablePath（argv.mjs），win32 失配＝PID 复用证据 → 中止重启（exit 1，一次性闸重开可重试），绝不误杀无关进程；ExecutablePath **查不到**（受保护进程/权限不足）不算失配；POSIX 的 argv[0] 失配是软失败（wrapper 改写 argv[0] 合法），退回裸 exe 拉起照常重启。
+7. **确认框按钮放 `Modal` 的 children 里，不放 footer 插槽**（footer 位于 Modal 的「外部点击」判定区外，点击会先触发 onClose）。
+8. **弹窗 Promise 结算顺序**：`settle()` 必须**先 `dialogState = null` 再 `publishDialog(null)`**——否则 publishDialog 的「顶掉旧弹窗」逻辑会抢先用 false 结算当前 Promise（v1.4.7 修过的真实 bug：所有按钮点击都静默变「取消」）。
+9. **刷新不做任何预检**：`location.reload()` 本身就是纠正过期插件清单快照的手段；v1.4.3 删掉过启动快照探测（会造成「旧客户端拦住刷新、只能重启」的死锁）。
+10. **界面文案一律走 `client.js` 的 `LOCALES` 字典**，不许硬编码中文。语言语义与桌面壳一致（preload 的 `resolveDesktopLocale`）：源是 `<html lang>`，主子标签匹配，`zh` → zh-CN，其余 → en；`apply()` 里的 MutationObserver 监听 lang 属性变化实时刷新按钮文案。
 
 ## 修改与发布流程
 
 1. 改本目录文件（installed bundle 是 link，无需拷贝）。
 2. **版本号两处同步**：`package.json` 的 `version` + `client.js` 的 `CLIENT_VERSION` 常量（用于 diag 上报核对客户端实际加载版本）。
-3. 语法检查：`node --check index.js client.js assets/restart-app.mjs`。
+3. 语法检查：`node --check index.js client.js assets/restart-app.mjs assets/argv.mjs`。
 4. 更新安装：`plugin_manager remove_bundle dsh-reload-restart` → `plugin_manager install_bundle <本目录绝对路径>`（直接重装会报 already-installed）。
 5. 生效时机：宿主半边**热应用**（装完即生效）；客户端半边要**刷新页面**才加载；worker 每次重启时从磁盘现读，装完下次重启即用新版。
 
@@ -39,7 +41,7 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 - 完整重启验证要用户自己点（不要替用户重启应用）；需要代测时用带头的 curl：
   `curl -X POST -H "x-dsh-reload-restart: restart" http://127.0.0.1:<port>/dsh-reload-restart/restart`
 - 日志：`%DSH_HOME%\logs\dsh-reload-restart-restart.log`（worker 轨迹，成功结尾 `ok: app is back`）、`dsh-reload-restart-diag.log`（阶段探针）。
-- 跨平台自测：push 触发 GitHub Actions 在 ubuntu/macos 真内核上跑 `node test/worker-selftest.mjs`（见 `.github/workflows/selftest.yml`，覆盖杀壳/端口释放/Cookie 清理/APPIMAGE 入口；Windows 路径由本机应用日常覆盖）。
+- 跨平台自测：push 触发 GitHub Actions 在 ubuntu/macos 真内核上跑 `node test/worker-selftest.mjs`（见 `.github/workflows/selftest.yml`，覆盖杀壳/端口释放/Cookie 清理/APPIMAGE 入口）。Windows 本机也能跑该脚本：场景 0（纯函数+真实查询冒烟）、版本同步断言、场景 D（PID 复用防护）在本机执行，平台场景（A/B/C 全链路）由 CI 覆盖。
 - 诊断探针模式：客户端在关键阶段 `fetch(ping?stage=xxx)`，宿主把 ping/restart 每个请求记入 diag 日志——「用户说没反应」时先看这里定位断在哪一步（v1.4.4–1.4.7 就是这样定位出弹窗结算 bug 的）。
 
 ## 环境陷阱（本机工具链）

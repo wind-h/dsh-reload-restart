@@ -37,7 +37,7 @@ let restartArmed = false
 export const name = 'dsh-reload-restart'
 export const inject = ['webServer']
 
-/** 桌面端＝宿主跑在 Electron 的 Node 模式里（有可拉起的壳）。 */
+/** 桌面端＝宿主进程本身跑在 Electron 运行时里（process.versions.electron 存在），才有可拉起的应用壳。 */
 function isDesktop() {
   return typeof process.versions?.electron === 'string' && process.versions.electron !== ''
 }
@@ -62,23 +62,32 @@ function logPath() {
  * 连接的余量）后关壳再拉起。本进程不退出——壳一走，内核收到 IPC 断开自行优雅收尾。
  */
 function handOffRestart(port, delayMs = 200) {
-  if (!existsSync(WORKER)) return false
+  if (!existsSync(WORKER)) {
+    diag('handoff failed: worker script missing')
+    return false
+  }
   const exe = process.execPath
   const parentPid = process.ppid
-  const child = spawn(process.execPath, [
-    WORKER,
-    String(parentPid),
-    exe,
-    String(process.pid),
-    String(port ?? ''),
-    logPath(),
-    String(delayMs),
-  ], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  })
+  let child
+  try {
+    child = spawn(process.execPath, [
+      WORKER,
+      String(parentPid),
+      exe,
+      String(process.pid),
+      String(port ?? ''),
+      logPath(),
+      String(delayMs),
+    ], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    })
+  } catch (error) {
+    diag(`handoff failed: spawn worker threw: ${error && error.message ? error.message : error}`)
+    return false
+  }
   child.on('error', () => {
     // spawn 异步失败＝接手进程没跑起来：退回内核自己退出的兜底（弹原生恢复框）。
     shutdownAndExit()
@@ -93,7 +102,12 @@ function handOffRestart(port, delayMs = 200) {
 }
 
 /** 兜底：走内核自己的 shutdown，跑完进程自然退出（会弹恢复框，框里有原生的「重启」）。 */
+// 只许触发一次：spawn 同步成功但异步 error 时，error 监听器与路由里的 400ms
+// 定时器会各调一次——两个独立闭包各发一条 shutdown 消息，加模块级闸防重。
+let fallbackUsed = false
 function shutdownAndExit() {
+  if (fallbackUsed) return
+  fallbackUsed = true
   let exited = false
   const hardExit = () => {
     if (exited) return
@@ -143,9 +157,20 @@ function diag(line) {
   appendCapped(DIAG_LOG, `${new Date().toISOString()} ${line}\n`)
 }
 
-/** 防跨站触发：浏览器表单/跨站 fetch 带不了这个自定义头（带了也会被 CORS 预检拦下）。 */
+/** 防跨站触发第一道：浏览器表单/跨站 fetch 带不了这个自定义头（带了也会被 CORS 预检拦下）。 */
 function hasGuardHeader(req) {
   return req.headers['x-dsh-reload-restart'] === 'restart'
+}
+
+/**
+ * 防跨站触发第二道（不依赖第一道的间接性）：跨站 fetch 必带
+ * Sec-Fetch-Site: cross-site，该头由浏览器强制附加、JS 无法伪造。同源 fetch
+ * 带同源值；桌面壳的 dsh-app:// 页面实测不带此头——缺失一律放行。
+ */
+function isCrossSite(req) {
+  const site = req.headers['sec-fetch-site']
+  return typeof site === 'string'
+    && site !== 'same-origin' && site !== 'same-site' && site !== 'none'
 }
 
 export function apply(ctx) {
@@ -156,10 +181,11 @@ export function apply(ctx) {
     handler(req, res) {
       res.on('error', () => {})
       req.resume()
-      diag(`${req.socket?.remotePort || '?'}->${req.method} ${req.url} guard=${hasGuardHeader(req) ? 1 : 0}`)
+      diag(`${req.socket?.remotePort || '?'}->${req.method} ${req.url} guard=${hasGuardHeader(req) ? 1 : 0} site=${req.headers['sec-fetch-site'] ?? '-'}`)
       if (!isLocal(req)) return sendJson(res, 403, { ok: false, error: '只接受本机请求' })
       if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: '只支持 POST' })
       if (!hasGuardHeader(req)) return sendJson(res, 403, { ok: false, error: '缺少请求头 x-dsh-reload-restart: restart' })
+      if (isCrossSite(req)) return sendJson(res, 403, { ok: false, error: '拒绝跨站请求' })
       if (!isDesktop()) {
         return sendJson(res, 400, { ok: false, error: '非桌面端没有可拉起的应用壳' })
       }
