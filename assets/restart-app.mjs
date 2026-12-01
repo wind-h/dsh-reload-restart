@@ -14,7 +14,9 @@
  * 跨平台：Windows / macOS / Linux 桌面版走同一条流程（process.kill 在 win 上是
  * TerminateProcess，在 mac/linux 上是 SIGTERM 优雅退出，正好合适）；差异点只有
  * 两处——Chromium 用户数据目录位置（见 pruneAuthCookies）和拉起入口（Linux
- * AppImage 必须用 APPIMAGE 变量，见 launchTarget）。mac/Linux 未实机验证。
+ * AppImage 必须用 APPIMAGE 变量，见 launchTarget）。mac/Linux 已由 CI 真机自测
+ * 覆盖（test/worker-selftest.mjs，ubuntu/macos 真内核跑全链路）；与真实桌面应用
+ * 的端到端目前仅在 Windows 实测过。
  *
  * 参数：node restart-app.mjs <主进程PID> <exe路径> <内核PID> <web端口> <日志路径> <延迟ms>
  * exe 路径传宿主内核的 process.execPath（macOS 即 <app>.app/Contents/MacOS/<二进制>）。
