@@ -23,9 +23,10 @@ jobs:
       # ::error:: annotation——日志下载要 admin 权限，annotation 走公开 API 可读。
       - if: failure()
         run: |
-          DIAG=$( { for f in /tmp/dsh-restart-*/worker.log; do
-                     [ -e "$f" ] || continue
-                     echo "---- $f ----"
-                     tail -c 1200 "$f"
-                   done; } 2>&1 | head -c 3000 )
+          DIAG=$( { [ -e /tmp/dsh-restart-fail-diag.txt ] && { echo '---- fail ----'; tail -c 800 /tmp/dsh-restart-fail-diag.txt; };
+                    for f in /tmp/dsh-restart-*/worker.log; do
+                      [ -e "$f" ] || continue
+                      echo "---- $f ----"
+                      tail -c 1200 "$f"
+                    done; } 2>&1 | head -c 3600 )
           echo "::error::selftest failed — diag below%0A${DIAG//$'\n'/%0A}"

@@ -41,7 +41,7 @@
  */
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync, chmodSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, appendFileSync, mkdirSync, readFileSync, existsSync, readdirSync, chmodSync, rmSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -346,7 +346,13 @@ async function scenarioC() {
   // 传入而 extraArgs 以 flag 开头，listen(NaN) 直接把假主进程炸掉——CI 必挂。
   const extraArgs = [String(port), '--selftest-flag', 'value2']
 
-  const parent = spawn(process.execPath, [script, ...extraArgs], { stdio: ['ignore', 'pipe', 'pipe'] })
+  // ARGV_OUT 必须传给原始 parent：parent.mjs 首行就写 argvOut（之后 worker 拉起的
+  // 新实例经 worker env 覆写）。漏传则 writeFileSync(undefined) 秒崩 →
+  // 'parent exited early'——run #8 CI 双平台真实翻车点。
+  const parent = spawn(process.execPath, [script, ...extraArgs], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ARGV_OUT: argvOut },
+  })
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('parent not ready in 5s')), 5000)
     parent.stdout.on('data', (chunk) => {
@@ -385,7 +391,12 @@ async function runScenario(name, fn) {
   try {
     await fn()
   } catch (error) {
-    console.error(`\n=== FAIL in ${name}: ${String(error && error.message ? error.message : error)} ===`)
+    const failMsg = String(error && error.message ? error.message : error)
+    console.error(`\n=== FAIL in ${name}: ${failMsg} ===`)
+    // 同步写一份到文件：CI 的 ::error:: 步骤从这里取失败原因（stderr 本身进不了 annotation）。
+    try {
+      appendFileSync(join(tmpdir(), 'dsh-restart-fail-diag.txt'), `\n=== FAIL in ${name}: ${failMsg} ===\n`)
+    } catch { /* 诊断文件写不进就算了 */ }
     for (const dir of readdirSync(tmpdir()).filter((n) => n.startsWith('dsh-restart-'))) {
       const logFile = join(tmpdir(), dir, 'worker.log')
       if (!existsSync(logFile)) continue
