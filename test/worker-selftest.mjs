@@ -142,10 +142,13 @@ if (process.platform === 'win32') {
 // worker 子进程，env 会继承）指到全新的临时 HOME：本机即使装着真实 DSH 桌面，
 // 其 Cookies 库也绝不会被读写删。设 DSH_RESTART_SELFTEST_NO_ISOLATE=1 可在真实
 // 目录下调试（此时若 Cookies 库已存在仍会拒绝执行，见 makeCookieDb）。
+// linux 上 worker 还会尊重 XDG_CONFIG_HOME（Chromium 同款语义），测试与它对齐：
+// 显式指到隔离目录，避免 CI 环境恰好设了 XDG 时两边各看各的目录。
 const isolatedHome = process.env.DSH_RESTART_SELFTEST_NO_ISOLATE ? null : mkdtempSync(join(tmpdir(), 'dsh-restart-selftest-home-'))
 if (isolatedHome) {
   process.env.HOME = isolatedHome
-  console.log(`isolation: HOME -> ${isolatedHome}`)
+  if (process.platform === 'linux') process.env.XDG_CONFIG_HOME = join(isolatedHome, '.config')
+  console.log(`isolation: HOME -> ${isolatedHome} XDG_CONFIG_HOME=${process.env.XDG_CONFIG_HOME ?? '-'}`)
 }
 
 // ---------- 通用工具 ----------
@@ -376,10 +379,28 @@ async function scenarioC() {
   }
 }
 
+// 捕获每个场景的失败：打印完整 worker 日志与隔离环境到 stderr——CI 的
+// ::error:: 诊断步骤靠它把失败现场带出来（annotations 只给 exit code）。
+async function runScenario(name, fn) {
+  try {
+    await fn()
+  } catch (error) {
+    console.error(`\n=== FAIL in ${name}: ${String(error && error.message ? error.message : error)} ===`)
+    for (const dir of readdirSync(tmpdir()).filter((n) => n.startsWith('dsh-restart-'))) {
+      const logFile = join(tmpdir(), dir, 'worker.log')
+      if (!existsSync(logFile)) continue
+      console.error(`---- ${logFile} ----`)
+      console.error(readFileSync(logFile, 'utf8'))
+    }
+    console.error(`---- env ---- HOME=${process.env.HOME} XDG_CONFIG_HOME=${process.env.XDG_CONFIG_HOME ?? '-'} TMPDIR=${tmpdir()}`)
+    throw error
+  }
+}
+
 try {
-  await scenarioA()
-  await scenarioB()
-  await scenarioC()
+  await runScenario('A', scenarioA)
+  await runScenario('B', scenarioB)
+  await runScenario('C', scenarioC)
   console.log('ALL PASS')
 } catch (error) {
   console.error(String(error))
