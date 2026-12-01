@@ -1,5 +1,7 @@
 # 刷新 / 重启（dsh-reload-restart）
 
+[![worker selftest](https://github.com/wind-h/dsh-reload-restart/actions/workflows/selftest.yml/badge.svg)](https://github.com/wind-h/dsh-reload-restart/actions/workflows/selftest.yml)
+
 为 DeepSeek Harness 桌面版的**顶部菜单栏**（「应用 / 编辑」右侧）添加两个按钮：
 
 - **刷新** — 立即重新加载页面。
