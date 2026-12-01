@@ -39,6 +39,7 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 - 完整重启验证要用户自己点（不要替用户重启应用）；需要代测时用带头的 curl：
   `curl -X POST -H "x-dsh-reload-restart: restart" http://127.0.0.1:<port>/dsh-reload-restart/restart`
 - 日志：`%DSH_HOME%\logs\dsh-reload-restart-restart.log`（worker 轨迹，成功结尾 `ok: app is back`）、`dsh-reload-restart-diag.log`（阶段探针）。
+- 跨平台自测：push 触发 GitHub Actions 在 ubuntu/macos 真内核上跑 `node test/worker-selftest.mjs`（见 `.github/workflows/selftest.yml`，覆盖杀壳/端口释放/Cookie 清理/APPIMAGE 入口；Windows 路径由本机应用日常覆盖）。
 - 诊断探针模式：客户端在关键阶段 `fetch(ping?stage=xxx)`，宿主把 ping/restart 每个请求记入 diag 日志——「用户说没反应」时先看这里定位断在哪一步（v1.4.4–1.4.7 就是这样定位出弹窗结算 bug 的）。
 
 ## 环境陷阱（本机工具链）
