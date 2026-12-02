@@ -124,7 +124,7 @@ export function resolveOriginalArgs(pid, exePath) {
         + ` (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'`
         + ' | Select-Object -Property CommandLine,ExecutablePath | ConvertTo-Json -Compress)'
       const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-Command', cmd], {
-        encoding: 'utf8', timeout: 8000, windowsHide: true,
+        encoding: 'utf8', timeout: 5000, windowsHide: true,
       })
       const text = String(r.stdout || '').trim()
       if (r.status !== 0 || text === '') return { args: null, why: `WMI query failed (${r.status})` }

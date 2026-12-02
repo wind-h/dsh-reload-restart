@@ -8,8 +8,9 @@
 | --- | --- |
 | `index.js` | 宿主半边（真实 Node ESM）。注册回环路由 `GET /dsh-reload-restart/ping` 与 `POST /dsh-reload-restart/restart`，接手时 detached 拉起 worker |
 | `client.js` | 客户端半边（`window.__ModuleLoader__.load`）。往 preload 建的菜单栏 shadow root 里挂按钮；确认框用应用自带 `@deepseek-ai/dsh-client-ui-primitives` 的 `Modal`/`Button` |
-| `assets/restart-app.mjs` | 独立接手进程：查并校验主进程身份 → 保留原命令行 → 关壳 → 等端口释放 → 清 Cookie → 按原参数拉起 exe |
+| `assets/restart-app.mjs` | 独立接手进程：查并校验主进程身份 → 保留原命令行 → 关壳（强杀）→ 清托盘幽灵图标（win32）→ 等端口释放 → 清 Cookie → 按原参数拉起 exe |
 | `assets/argv.mjs` | 命令行查询助手（WMI/ps//proc）：`resolveOriginalArgs` 查父进程原始 argv，`sameExe` 校验可执行文件身份（防 PID 复用），`isFatalExeMismatch` 判定必须中止重启的强失配 |
+| `assets/tray-ghost.mjs` | 托盘幽灵清理助手（win32）：杀壳前按 pid+类名找 Electron 自建的 `Electron_NotifyIconHostWindow` 宿主窗口，杀壳后对它逐 uID 发跨进程 `Shell_NotifyIcon(NIM_DELETE)` 删掉 Explorer 里的死图标登记（零侵入，不碰光标）；`findTrayGhostHosts` / `clearTrayGhostIcons`，C# 源 `TRAY_GHOST_CS` 可静态断言 |
 | `package.json` / `cordis.patch.yml` / `locale/*.json` / `icon.svg` / `docs/DETAIL.md` | bundle 元数据与文档 |
 
 DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开发指南，含 bundle 骨架、slot、UI→宿主桥接、环境陷阱与已否决方案）；官方文档在 app.asar 内 `dsh/docs/`，社区文档见 deepseekplugins.org/zh/docs。
@@ -26,12 +27,13 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 8. **弹窗 Promise 结算顺序**：`settle()` 必须**先 `dialogState = null` 再 `publishDialog(null)`**——否则 publishDialog 的「顶掉旧弹窗」逻辑会抢先用 false 结算当前 Promise（v1.4.7 修过的真实 bug：所有按钮点击都静默变「取消」）。
 9. **刷新不做任何预检**：`location.reload()` 本身就是纠正过期插件清单快照的手段；v1.4.3 删掉过启动快照探测（会造成「旧客户端拦住刷新、只能重启」的死锁）。
 10. **界面文案一律走 `client.js` 的 `LOCALES` 字典**，不许硬编码中文。语言语义与桌面壳一致（preload 的 `resolveDesktopLocale`）：源是 `<html lang>`，主子标签匹配，`zh` → zh-CN，其余 → en；`apply()` 里的 MutationObserver 监听 lang 属性变化实时刷新按钮文案。
+11. **强杀是唯一关壳方式，托盘幽灵靠事后清理**：壳的优雅退出在 Electron 44 下走不通——`WM_ENDSESSION` 处理器在 `!Browser::Get()->is_quitting()` 时直接 `TerminateCurrentProcessImmediately(0)`（native_window_views_win.cc），而壳的 `session-end` 处理器只置位不 quit；`WM_CLOSE` 只会触发「隐藏到托盘」。所以 worker 一律直接 `process.kill` 主进程。托盘幽灵清理（win32，零侵入）：壳托盘的宿主窗口是 Electron 自建的 `Electron_NotifyIconHostWindow`，图标按 (hwnd, uID) 在 Explorer 登记，`Shell_NotifyIcon(NIM_DELETE)` 不校验调用者归属——**杀壳前**按 pid+类名找到宿主窗口（杀完 pid 就查不到归属了），**杀壳后**对它逐 uID 0..63 发跨进程 NIM_DELETE；hwnd 是壳专属，不会误删别的进程的图标。清理失败只记日志，绝不阻塞重启。
 
 ## 修改与发布流程
 
 1. 改本目录文件（installed bundle 是 link，无需拷贝）。
 2. **版本号两处同步**：`package.json` 的 `version` + `client.js` 的 `CLIENT_VERSION` 常量（用于 diag 上报核对客户端实际加载版本）。
-3. 语法检查：`node --check index.js client.js assets/restart-app.mjs assets/argv.mjs`。
+3. 语法检查：`node --check index.js client.js assets/restart-app.mjs assets/argv.mjs assets/tray-ghost.mjs`。
 4. 更新安装：`plugin_manager remove_bundle dsh-reload-restart` → `plugin_manager install_bundle <本目录绝对路径>`（直接重装会报 already-installed）。
 5. 生效时机：宿主半边**热应用**（装完即生效）；客户端半边要**刷新页面**才加载；worker 每次重启时从磁盘现读，装完下次重启即用新版。
 
@@ -41,7 +43,7 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 - 完整重启验证要用户自己点（不要替用户重启应用）；需要代测时用带头的 curl：
   `curl -X POST -H "x-dsh-reload-restart: restart" http://127.0.0.1:<port>/dsh-reload-restart/restart`
 - 日志：`%DSH_HOME%\logs\dsh-reload-restart-restart.log`（worker 轨迹，成功结尾 `ok: app is back`）、`dsh-reload-restart-diag.log`（阶段探针）。
-- 跨平台自测：push 触发 GitHub Actions 在 ubuntu/macos 真内核上跑 `node test/worker-selftest.mjs`（见 `.github/workflows/selftest.yml`，覆盖杀壳/端口释放/Cookie 清理/APPIMAGE 入口）。Windows 本机也能跑该脚本：场景 0（纯函数+真实查询冒烟）、版本同步断言、场景 D（PID 复用防护）在本机执行，平台场景（A/B/C 全链路）由 CI 覆盖。
+- 跨平台自测：push 触发 GitHub Actions 在 ubuntu/macos 真内核上跑 `node test/worker-selftest.mjs`（见 `.github/workflows/selftest.yml`，覆盖杀壳/端口释放/Cookie 清理/APPIMAGE 入口）。Windows 本机也能跑该脚本：场景 0（纯函数+真实查询冒烟）、版本同步断言、场景 D（PID 复用防护）、场景 E（托盘幽灵：结构断言全平台 + win32 用自身 pid/假 hwnd 真跑 PS 链路）在本机执行，平台场景（A/B/C 全链路）由 CI 覆盖。
 - 诊断探针模式：客户端在关键阶段 `fetch(ping?stage=xxx)`，宿主把 ping/restart 每个请求记入 diag 日志——「用户说没反应」时先看这里定位断在哪一步（v1.4.4–1.4.7 就是这样定位出弹窗结算 bug 的）。
 
 ## 环境陷阱（本机工具链）
@@ -51,6 +53,7 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 - 读 DSH 源码需自行从 app.asar 提取（工作区根目录的 `asar_tool.py` 提取脚本已随工作区清理删除；重新写一个即可，asar 格式：8 字节头 + JSON 索引，按 size 偏移定位）。
 - `cordis_inspect_query` 的目录类调用必须**完全省略 input**；带 input 会报 "input must be an object"。
 - 桌面 GUI 有认证，外部浏览器打不开（只显示 authentication required）；视觉验证只能靠用户截图。
+- **PS 5.1（Windows 自带）的 Add-Type 三连坑**：①CodeDom 只认老版 C#——不能用 lambda / `var`；②临时 .cs 按 ANSI(GBK) 落盘再交 csc——C# 源**必须纯 ASCII**（UTF-8 中文注释的多字节序列会把换行吞掉、连带吃掉下一行签名，编译必炸）；③数字字面量没有 `u` 后缀（PS 7 语法，PS 5.1 直接 parse error）。另：PS 进程里自己 RegisterClassW 建窗口会被拒（动态模块伪 hInstance 过不了类查找），要建窗口用系统自带类如 `Static`。
 - 安装产物在 `%DSH_HOME%\profiles\desktop\.plugin-manager\`，不要手改。
 
 ## 已否决方案（别再提）
@@ -61,3 +64,5 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 - 重启过渡画面——窗口整个关闭，无处显示。
 - 动态（dynamic cordis）插件形态——客户端半部不持久（刷新即丢），必须用文件 bundle。
 - CMD 脚本 / wscript 中转拉起——会留可见窗口或行为不可靠，已被「exe 自身 ELECTRON_RUN_AS_NODE 跑 worker」取代。
+- 向壳投 Windows 消息做优雅退出（`WM_QUERYENDSESSION` / `WM_ENDSESSION` / `WM_CLOSE`）——Electron 44 的 `WM_ENDSESSION` 处理器在 `!is_quitting()` 时直接 `TerminateCurrentProcessImmediately(0)` 硬杀自己，壳的 `session-end` 处理器只置位不 quit，`WM_CLOSE` 只会「隐藏到托盘」；三条路都到不了 `finishQuit` 的完整清理（实测 + native_window_views_win.cc 源码取证，v1.12.0 试过已撤销）。
+- UIA 悬停 / 溢出面板扫光标清托盘幽灵（v1.12–v1.13）——「能动光标」本身就影响用户体验，被否决；且 Win11 26200 溢出图标不进 UIA 树、flyout 水合后只剩 aid=1504 的空 pane，按名定位根本不可行。已被跨进程 NIM_DELETE 取代（零侵入，v1.14.0）。

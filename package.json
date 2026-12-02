@@ -1,6 +1,6 @@
 {
   "name": "dsh-reload-restart",
-  "version": "1.11.0",
+  "version": "1.14.1",
   "type": "module",
   "description": "Adds reload and restart buttons to the DeepSeek Harness desktop top menu bar.",
   "license": "MIT",
@@ -29,6 +29,7 @@
     "client.js",
     "assets/restart-app.mjs",
     "assets/argv.mjs",
+    "assets/tray-ghost.mjs",
     "cordis.patch.yml",
     "locale/zh-CN.json",
     "locale/en.json",

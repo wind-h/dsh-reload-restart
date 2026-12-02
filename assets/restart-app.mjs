@@ -8,15 +8,30 @@
  * 自己的优雅收尾（dsh-desktop-host 的 process.once('disconnect')），且没有任何
  * 进程能弹框。随后本脚本把应用 exe 重新拉起。
  *
+ * 「壳自己优雅退出」走不通，已实测否决：Electron 收到 WM_ENDSESSION 时若
+ * !Browser::Get()->is_quitting() 会立即 TerminateCurrentProcessImmediately(0)
+ * 硬杀自己（native_window_views_win.cc 的 case WM_ENDSESSION），而壳的
+ * session-end 处理器只置位标志不调 app.quit()，外部消息永远凑不齐 is_quitting。
+ * WM_QUERYENDSESSION+WM_CLOSE 则会被壳当成普通关窗（藏托盘）。所以本脚本维持
+ * 立即强杀，代价只是托盘残留一张死图标——由下面的托盘幽灵清理解决。
+ *
+ * win32 托盘幽灵清理（best-effort，零侵入）：强杀的进程没机会发 NIM_DELETE，
+ * Explorer 会留着一张死图标。壳托盘的宿主窗口是 Electron 自建的
+ * Electron_NotifyIconHostWindow，图标按 (hwnd, uID) 在 Explorer 登记，而
+ * NIM_DELETE 不校验调用者归属——杀壳前按 pid+类名找到宿主窗口，杀壳后对它
+ * 逐 uID 发跨进程 NIM_DELETE 删干净。不动光标、不弹面板；宿主窗口是壳专属，
+ * 扫描不会误删其他进程的图标（见 tray-ghost.mjs 头注释）。查询/清理失败一律
+ * 只记日志，绝不阻塞重启。
+ *
  * 本脚本必须用应用的 exe 以 ELECTRON_RUN_AS_NODE=1 方式运行（父进程传好环境），
  * 全程 detached，没有 cmd、没有可见窗口。
  *
  * 跨平台：Windows / macOS / Linux 桌面版走同一条流程（process.kill 在 win 上是
  * TerminateProcess，在 mac/linux 上是 SIGTERM 优雅退出，正好合适）；差异点只有
- * 两处——Chromium 用户数据目录位置（见 pruneAuthCookies）和拉起入口（Linux
- * AppImage 必须用 APPIMAGE 变量，见 launchTarget）。mac/Linux 已由 CI 真机自测
- * 覆盖（test/worker-selftest.mjs，ubuntu/macos 真内核跑全链路）；与真实桌面应用
- * 的端到端目前仅在 Windows 实测过。
+ * 三处——Chromium 用户数据目录位置（见 pruneAuthCookies）、拉起入口（Linux
+ * AppImage 必须用 APPIMAGE 变量，见 launchTarget）和托盘幽灵清理（仅 win32）。
+ * mac/Linux 已由 CI 真机自测覆盖（test/worker-selftest.mjs，ubuntu/macos 真内核
+ * 跑全链路）；与真实桌面应用的端到端目前仅在 Windows 实测过。
  *
  * 参数：node restart-app.mjs <主进程PID> <exe路径> <内核PID> <web端口> <日志路径> <延迟ms>
  * exe 路径传宿主内核的 process.execPath（macOS 即 <app>.app/Contents/MacOS/<二进制>）。
@@ -28,7 +43,9 @@
 import { spawn } from 'node:child_process'
 import { connect } from 'node:net'
 import { isFatalExeMismatch, resolveOriginalArgs } from './argv.mjs'
+import { clearTrayGhostIcons, findTrayGhostHosts } from './tray-ghost.mjs'
 import { appendFileSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const [parentPid, exePath, hostPid, portArg, logPath, delayArg] = process.argv.slice(2)
@@ -85,6 +102,20 @@ function kill(pid) {
 
 log(`start parent=${parentPid} host=${hostPid} exe=${exePath} delay=${delayMs}ms`)
 
+// 没有可拉起的 exe 就在动手之前中止：绝不能先把壳杀了才发现拉不回来
+// （宿主半边传的是 process.execPath，正常永远非空；这是防御性守卫）。
+if (typeof exePath !== 'string' || exePath === '') {
+  log('no exe path, stop before killing anything')
+  process.exit(1)
+}
+
+// win32 托盘宿主窗口查询最先起跑：PowerShell 起进程+编译 C# 要几百毫秒，
+// 正好与下面 WMI 查参数的同步阻塞重叠（实测能省 ~0.5s 杀壳延迟）；杀完 pid
+// 就查不到窗口归属了，hwnd 必须在杀壳前拿到。
+const trayHostsPromise = process.platform === 'win32'
+  ? findTrayGhostHosts(Number(parentPid), log)
+  : Promise.resolve([])
+
 // 0) 抢在杀进程之前查主进程的原始命令行：重启后按原参数拉起（用户带自定义
 //    参数启动的应用，重启后不得悄悄丢掉）。此刻进程还活着，WMI/ps//proc 都
 //    拿得到；查询失败绝不阻塞重启——退回「裸 exe 拉起」的历史行为。
@@ -108,7 +139,19 @@ if (original.args === null) {
 await sleep(delayMs)
 
 // 2) 关掉界面壳：主进程一没，内核 IPC 断开自动优雅收尾，也没有东西能弹恢复框。
-kill(Number(parentPid))
+//    托盘查询正常几百毫秒就回来；但系统病态时 PowerShell 可能一路卡到 30s
+//    超时，不能让杀壳跟着等——race 5s 封顶，到点先杀。迟到的查询结果照常用
+//    于清理：Find 在 PS 进程内早已完成，拿到的是杀壳前捕获的 hwnd，跨进程
+//    NIM_DELETE 对死 hwnd 照样有效（独立窗口矩阵实验验证过）。
+{
+  const pid = Number(parentPid)
+  const trayHosts = await Promise.race([trayHostsPromise, sleep(5000).then(() => [])])
+  kill(pid)
+  // 强杀后壳来不及 NIM_DELETE，Explorer 留一张死图标。杀完立刻清扫，条目还
+  // 热着。不 await：让端口轮询先跑起来；worker 活到拉起校验之后，远长于清理
+  // 耗时。race 超时路径下这里拿到的是迟到的 hwnd 列表（空数组＝没查到，空跑）。
+  trayHostsPromise.then((hosts) => clearTrayGhostIcons(hosts, log)).catch(() => {})
+}
 
 // 3) 等端口释放（内核收尾 + 退出）；150ms 步进轮询（12 秒总时限不变，只是
 //    平均快 ~350ms），迟迟不放就补一刀内核，避免新实例撞端口起不来。
@@ -200,10 +243,7 @@ if (released) {
 
 // 5) 重新拉起应用。必须把 ELECTRON_RUN_AS_NODE 从环境里摘掉：本脚本就是靠它在
 //    Node 模式下跑的，继承下去被拉起的 exe 也会变成裸 node（症状：应用关了不回来）。
-if (!exePath) {
-  log('no exe path, stop')
-  process.exit(1)
-}
+//    （exePath 为空的守卫已在最开头做过——绝不在杀壳之后才发现拉不回来。）
 // Linux AppImage 场景：宿主的 process.execPath 指向挂载点内部（/tmp/.mount_*），
 // 应用被杀后挂载点消失、该路径失效；AppImage 运行时导出的 APPIMAGE 变量才是
 // 稳定入口（Electron 规范行为）。其余平台直接用 exe（macOS 上是 .app 内的二进制，

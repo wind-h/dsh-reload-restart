@@ -13,6 +13,13 @@
  * WMI 的 ExecutablePath 必然失配 → worker 必须中止重启（exit 1）且绝不杀掉
  * 假主进程。POSIX 的 argv[0] 失配是软失败（场景 A 顺带覆盖），不在此列。
  *
+ * 场景 E（win32，托盘幽灵清理）：强杀壳后 Windows 托盘会残留死进程图标（悬停
+ * 才消失）。worker 杀完壳先 UIA 找任务栏可见区同名幽灵；没找到再点溢出 chevron
+ * 展开面板、按 40px 格子扫光标（溢出图标不进 UIA 树，用户实证悬停即清）。本场景：
+ * 1) 静态断言生成的 PowerShell 命令结构
+ * 正确（全平台）；2) 对真实桌面跑 probe 模式（只数图标不动光标，win32 本机/CI
+ * 有桌面会话时执行）。nudge 生效与否只能靠用户肉眼验证托盘。
+ *
  * 场景 A（全链路）：
  *   1. 在隔离的临时 HOME 下造一个假 Cookie 库（35 条 dsh-auth-* + 1 条无关
  *      Cookie）。worker 的 pruneAuthCookies 和本测试的 cookieRoot() 都用
@@ -37,7 +44,7 @@
  *   实例收到与原进程一致的参数（新实例把自己的 argv 写进 ARGV_OUT，pid 与
  *   原进程不同可证明是重启产物）。
  *
- * Windows 上跑完场景 0 和场景 D 后跳过平台场景（win 分支由桌面应用实测覆盖）。
+ * Windows 上跑完场景 0、D、E 后跳过平台场景（win 分支由桌面应用实测覆盖）。
  */
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
@@ -48,6 +55,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 import { splitArgv, sameExe, resolveOriginalArgs } from '../assets/argv.mjs'
+import { TRAY_GHOST_CS, TRAY_HOST_CLASS, TRAY_UID_SCAN_MAX, clearTrayGhostIcons, findTrayGhostHosts } from '../assets/tray-ghost.mjs'
 
 const WORKER = fileURLToPath(new URL('../assets/restart-app.mjs', import.meta.url))
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -127,12 +135,33 @@ async function scenarioD() {
   }
 }
 
-// 场景 0 / 版本同步 / 场景 D 全平台必跑（场景 D 仅 win32 有内容）；平台场景在其后才按平台取舍。
+// ---------- 场景 E：托盘幽灵清理（结构断言全平台；真跑仅 win32） ----------
+async function scenarioE() {
+  console.log('场景 E：托盘幽灵清理')
+  ok('宿主窗口按 pid+类名查找（EnumWindows+Electron_NotifyIconHostWindow）', TRAY_GHOST_CS.includes('EnumWindows') && TRAY_GHOST_CS.includes(TRAY_HOST_CLASS) && TRAY_HOST_CLASS === 'Electron_NotifyIconHostWindow')
+  ok('跨进程 NIM_DELETE 删登记条目', TRAY_GHOST_CS.includes('const uint NIM_DELETE = 2') && TRAY_GHOST_CS.includes('Shell_NotifyIcon(NIM_DELETE, ref d)'))
+  ok('uID 扫描有界（0..63，(hwnd,uID) 是壳专属不会误伤别人）', TRAY_GHOST_CS.includes('id < 64') && TRAY_UID_SCAN_MAX === 64)
+  ok('零侵入：C# 源无光标/键击/面板操作', !TRAY_GHOST_CS.includes('SetCursorPos') && !TRAY_GHOST_CS.includes('keybd_event') && !TRAY_GHOST_CS.includes('mouse_event'))
+  if (process.platform !== 'win32') return
+  // 真跑只验证链路可用，不碰真实托盘：find 用自身 pid（node 没有 Electron
+  // 窗口，应得 []，且不得报 lookup failed——[] 也是失败路径的返回值，必须看
+  // 日志区分）；clear 用假 hwnd（64 次 NIM_DELETE 全落空，PowerShell 与 C#
+  // 编译链路完整走一遍）。
+  const findLogs = []
+  const hosts = await findTrayGhostHosts(process.pid, (line) => findLogs.push(line))
+  ok('find 真跑成功（自身 pid 应无宿主窗口且无失败日志）', Array.isArray(hosts) && hosts.length === 0 && findLogs.some((l) => l.includes('0 host window(s)')) && !findLogs.some((l) => l.includes('failed')))
+  const clearLogs = []
+  await clearTrayGhostIcons([987654321], (line) => clearLogs.push(line))
+  ok('clear 真跑成功（假 hwnd 全落空，链路完好）', clearLogs.some((l) => l.includes('removed 0 icon entries')) && !clearLogs.some((l) => l.includes('failed')))
+}
+
+// 场景 0 / 版本同步 / 场景 D / 场景 E 全平台必跑（D、E 仅 win32 有内容）；平台场景在其后才按平台取舍。
 await scenario0()
 await scenarioD()
+await scenarioE()
 
 if (process.platform === 'win32') {
-  console.log('skip: windows 平台场景由桌面应用实测覆盖，CI 只测 linux/macos（场景 0、D 已先通过）')
+  console.log('skip: windows 平台场景由桌面应用实测覆盖，CI 只测 linux/macos（场景 0、D、E 已先通过）')
   process.exit(0)
 }
 

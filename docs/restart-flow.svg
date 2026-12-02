@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1600" viewBox="0 0 1000 1600" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="1600" fill="#f8fafc"/>
+  <text x="500" y="40" text-anchor="middle" font-size="20" font-weight="bold" fill="#0f172a">dsh-reload-restart 重启流程（v1.14.1）</text>
+  <text x="500" y="62" text-anchor="middle" font-size="12" fill="#64748b">点「重启」后从确认框到应用重生的完整路径 · Windows 实测（mac / linux 除托盘清理外同流程）</text>
+
+  <!-- legend -->
+  <circle cx="120" cy="82" r="5" fill="#dbeafe" stroke="#2563eb"/><text x="130" y="86" font-size="11" fill="#334155">客户端 client.js</text>
+  <circle cx="268" cy="82" r="5" fill="#dcfce7" stroke="#16a34a"/><text x="278" y="86" font-size="11" fill="#334155">宿主 index.js</text>
+  <circle cx="408" cy="82" r="5" fill="#ffedd5" stroke="#ea580c"/><text x="418" y="86" font-size="11" fill="#334155">worker restart-app.mjs</text>
+  <circle cx="610" cy="82" r="5" fill="#f3e8ff" stroke="#9333ea"/><text x="620" y="86" font-size="11" fill="#334155">托盘幽灵清理（win32 · 零侵入）</text>
+  <circle cx="820" cy="82" r="5" fill="#f1f5f9" stroke="#64748b"/><text x="830" y="86" font-size="11" fill="#334155">系统效果</text>
+
+  <!-- edges -->
+  <g stroke="#475569" stroke-width="1.6" fill="none">
+    <line x1="410" y1="152" x2="410" y2="172" marker-end="url(#ar)"/>
+    <line x1="410" y1="220" x2="410" y2="236" marker-end="url(#ar)"/>
+    <line x1="410" y1="292" x2="410" y2="305" marker-end="url(#ar)"/>
+    <line x1="520" y1="342" x2="636" y2="342" marker-end="url(#ar)"/>
+    <line x1="410" y1="376" x2="410" y2="394" marker-end="url(#ar)"/>
+    <line x1="410" y1="438" x2="410" y2="452" marker-end="url(#ar)"/>
+    <line x1="510" y1="492" x2="636" y2="492" marker-end="url(#ar)"/>
+    <line x1="410" y1="528" x2="410" y2="544" marker-end="url(#ar)"/>
+    <line x1="410" y1="604" x2="410" y2="618" marker-end="url(#ar)"/>
+    <line x1="410" y1="678" x2="410" y2="690" marker-end="url(#ar)"/>
+    <line x1="530" y1="730" x2="636" y2="730" marker-end="url(#ar)"/>
+    <line x1="410" y1="766" x2="410" y2="782" marker-end="url(#ar)"/>
+    <line x1="410" y1="850" x2="410" y2="864" marker-end="url(#ar)"/>
+    <line x1="410" y1="912" x2="410" y2="924" marker-end="url(#ar)"/>
+    <line x1="410" y1="976" x2="410" y2="988" marker-end="url(#ar)"/>
+    <line x1="410" y1="1056" x2="410" y2="1068" marker-end="url(#ar)"/>
+    <line x1="410" y1="1112" x2="410" y2="1124" marker-end="url(#ar)"/>
+    <line x1="515" y1="1164" x2="636" y2="1164" marker-end="url(#ar)"/>
+    <path d="M 640 1158 L 600 1158 L 600 1092 L 578 1092" marker-end="url(#ar)"/>
+    <line x1="410" y1="1200" x2="410" y2="1214" marker-end="url(#ar)"/>
+    <line x1="410" y1="1286" x2="410" y2="1298" marker-end="url(#ar)"/>
+    <line x1="410" y1="1350" x2="410" y2="1362" marker-end="url(#ar)"/>
+    <line x1="530" y1="1402" x2="636" y2="1402" marker-end="url(#ar)"/>
+    <line x1="810" y1="1424" x2="810" y2="1436" marker-end="url(#ar)"/>
+    <line x1="410" y1="1438" x2="410" y2="1454" marker-end="url(#ar)"/>
+    <path d="M 640 1388 L 600 1388 L 600 1478 L 578 1478" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+    <line x1="410" y1="1498" x2="410" y2="1510" marker-end="url(#ar)"/>
+  </g>
+
+  <!-- branch labels -->
+  <g font-size="11" fill="#b45309">
+    <text x="556" y="336">否</text>
+    <text x="556" y="486">否</text>
+    <text x="560" y="724">是</text>
+    <text x="556" y="1158">否</text>
+    <text x="560" y="1396">否</text>
+    <text x="606" y="1470">活了</text>
+  </g>
+  <g font-size="11" fill="#16a34a">
+    <text x="416" y="392">是</text>
+    <text x="416" y="544">是</text>
+    <text x="416" y="782">否（身份干净）</text>
+    <text x="416" y="1214">是</text>
+    <text x="416" y="1454">是</text>
+  </g>
+  <text x="426" y="924" font-size="11" fill="#64748b">主进程退出</text>
+
+  <!-- B1 客户端 -->
+  <rect x="250" y="108" width="320" height="44" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="410" y="126" text-anchor="middle" font-size="13" fill="#1e3a8a">用户点顶部菜单「重启」按钮</text>
+  <text x="410" y="143" text-anchor="middle" font-size="12" fill="#1e3a8a">确认框（应用自带 Modal）→ 点「重启」</text>
+
+  <!-- B2 POST -->
+  <rect x="250" y="176" width="320" height="44" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="410" y="194" text-anchor="middle" font-size="12" font-family="Consolas, monospace" fill="#1e3a8a">POST /dsh-reload-restart/restart</text>
+  <text x="410" y="211" text-anchor="middle" font-size="11" font-family="Consolas, monospace" fill="#1e3a8a">头 x-dsh-reload-restart: restart</text>
+
+  <!-- B3 安全校验 -->
+  <rect x="250" y="240" width="320" height="52" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="410" y="260" text-anchor="middle" font-size="13" fill="#14532d">宿主 index.js：安全校验（四道缺一不可）</text>
+  <text x="410" y="279" text-anchor="middle" font-size="12" fill="#14532d">回环 · POST-only · 自定义头 · Sec-Fetch-Site</text>
+
+  <!-- D1 校验通过? -->
+  <polygon points="300,342 410,308 520,342 410,376" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="410" y="346" text-anchor="middle" font-size="12" fill="#92400e">四道校验通过？</text>
+
+  <!-- R1 403 -->
+  <rect x="640" y="318" width="340" height="48" rx="10" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="810" y="338" text-anchor="middle" font-size="13" fill="#7f1d1d">403 拒绝</text>
+  <text x="810" y="356" text-anchor="middle" font-size="11" fill="#7f1d1d">防恶意网页跨站触发重启</text>
+
+  <!-- B4 一次性闸说明 -->
+  <rect x="250" y="398" width="320" height="40" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="410" y="423" text-anchor="middle" font-size="13" fill="#14532d">一次性闸 restartArmed（check-arm-send 同步）</text>
+
+  <!-- D2 armed? -->
+  <polygon points="310,492 410,456 510,492 410,528" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="410" y="496" text-anchor="middle" font-size="12" fill="#92400e">闸已 armed？</text>
+
+  <!-- R2 already -->
+  <rect x="640" y="470" width="340" height="44" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="810" y="497" text-anchor="middle" font-size="12" fill="#334155">200 { mode:'already' } 静默忽略，不发 worker</text>
+
+  <!-- B5 spawn worker -->
+  <rect x="250" y="548" width="320" height="56" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="410" y="569" text-anchor="middle" font-size="12" fill="#14532d">detached 拉起 worker（不 await，立即回 200）</text>
+  <text x="410" y="588" text-anchor="middle" font-size="10.5" fill="#14532d">应用 exe + ELECTRON_RUN_AS_NODE=1 跑 restart-app.mjs</text>
+
+  <!-- B6 查命令行 -->
+  <rect x="250" y="622" width="320" height="56" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="410" y="643" text-anchor="middle" font-size="12" fill="#7c2d12">worker：查主进程原始命令行（WMI / ps / /proc）</text>
+  <text x="410" y="662" text-anchor="middle" font-size="12" fill="#7c2d12">+ ExecutablePath 身份校验（防 PID 复用误杀）</text>
+
+  <!-- D3 失配? -->
+  <polygon points="290,730 410,694 530,730 410,766" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="410" y="734" text-anchor="middle" font-size="12" fill="#92400e">win32 映像路径失配？</text>
+
+  <!-- R3 中止 -->
+  <rect x="640" y="694" width="340" height="64" rx="10" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="810" y="714" text-anchor="middle" font-size="12" fill="#7f1d1d">exit 1 中止重启——绝不误杀无关进程</text>
+  <text x="810" y="732" text-anchor="middle" font-size="11" fill="#7f1d1d">宿主 exit 非 0 钩子重开闸 → 可直接再点</text>
+  <text x="810" y="750" text-anchor="middle" font-size="10.5" fill="#a8a29e">（查不到路径 / argv[0] 失配＝软失败，退回裸 exe 拉起）</text>
+
+  <!-- B7 sleep+并行查窗口 -->
+  <rect x="250" y="786" width="320" height="64" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="410" y="805" text-anchor="middle" font-size="12" fill="#7c2d12">sleep(delayMs = 0.2s)：给 HTTP 响应刷回留余量</text>
+  <text x="410" y="823" text-anchor="middle" font-size="12" fill="#7c2d12">‖ [win32] EnumWindows 找托盘宿主窗口（提前起跑）</text>
+  <text x="410" y="841" text-anchor="middle" font-size="11" fill="#7c2d12">Electron_NotifyIconHostWindow（杀壳前必须查）</text>
+
+  <!-- B8 kill -->
+  <rect x="250" y="868" width="320" height="44" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="410" y="886" text-anchor="middle" font-size="13" fill="#7c2d12">强杀主进程 process.kill</text>
+  <text x="410" y="903" text-anchor="middle" font-size="11" fill="#7c2d12">（win = TerminateProcess；mac/linux = SIGTERM）</text>
+
+  <!-- B9 内核收尾 -->
+  <rect x="250" y="928" width="320" height="48" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="410" y="947" text-anchor="middle" font-size="12" fill="#334155">内核检测到 IPC 断开 → 自身优雅收尾</text>
+  <text x="410" y="965" text-anchor="middle" font-size="11" fill="#334155">（弹「致命错误」框的逻辑在主进程，无人能弹框）</text>
+
+  <!-- B10 NIM_DELETE -->
+  <rect x="250" y="992" width="320" height="64" rx="10" fill="#f3e8ff" stroke="#9333ea" stroke-width="1.8"/>
+  <text x="410" y="1011" text-anchor="middle" font-size="12" fill="#581c87">★ [win32] 跨进程 NIM_DELETE 清托盘幽灵（v1.14 新）</text>
+  <text x="410" y="1029" text-anchor="middle" font-size="12" fill="#581c87">对死 hwnd 扫 uID 0..63 → 删 Explorer 死图标登记</text>
+  <text x="410" y="1047" text-anchor="middle" font-size="11" fill="#581c87">后台执行不 await · 失败仅记日志 · 不碰光标不弹面板</text>
+
+  <!-- B11 端口 -->
+  <rect x="250" y="1072" width="320" height="40" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="410" y="1097" text-anchor="middle" font-size="13" fill="#7c2d12">等 Web 端口释放（150ms 轮询，≤ 12s）</text>
+
+  <!-- D4 释放? -->
+  <polygon points="305,1164 410,1128 515,1164 410,1200" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="410" y="1168" text-anchor="middle" font-size="12" fill="#92400e">12s 内释放？</text>
+
+  <!-- R4 补杀 -->
+  <rect x="640" y="1140" width="340" height="44" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="810" y="1167" text-anchor="middle" font-size="12" fill="#7c2d12">补杀内核 pid → 再等 12s</text>
+
+  <!-- B12 Cookie -->
+  <rect x="250" y="1218" width="320" height="68" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="410" y="1238" text-anchor="middle" font-size="12" fill="#7c2d12">端口确认已释放 → 清会话 Cookie（&gt;30 条才动）</text>
+  <text x="410" y="1256" text-anchor="middle" font-size="12" fill="#7c2d12">备份 .bak-时间戳 → 删除 → vacuum（备份留 2 份）</text>
+  <text x="410" y="1276" text-anchor="middle" font-size="10.5" fill="#a8a29e">未释放 / 无端口信号 → 跳过（绝不碰可能活着的库）</text>
+
+  <!-- B13 拉起 -->
+  <rect x="250" y="1302" width="320" height="48" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="410" y="1321" text-anchor="middle" font-size="12" fill="#7c2d12">摘掉 ELECTRON_RUN_AS_NODE 环境变量</text>
+  <text x="410" y="1339" text-anchor="middle" font-size="11" fill="#7c2d12">按原始命令行拉起 exe（AppImage 用 $APPIMAGE）</text>
+
+  <!-- D5 存活? -->
+  <polygon points="290,1402 410,1366 530,1402 410,1438" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="410" y="1406" text-anchor="middle" font-size="12" fill="#92400e">约 10.5s 后仍存活？</text>
+
+  <!-- R5 重试 -->
+  <rect x="640" y="1378" width="340" height="46" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="810" y="1406" text-anchor="middle" font-size="12" fill="#7c2d12">重试拉起一次 → 再等 8s 复查</text>
+
+  <!-- R6 FAILED -->
+  <rect x="640" y="1440" width="340" height="40" rx="10" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="810" y="1465" text-anchor="middle" font-size="12" fill="#7f1d1d">仍死 → FAILED exit 1（需手动启动）</text>
+
+  <!-- B14 ok -->
+  <rect x="250" y="1458" width="320" height="40" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="410" y="1483" text-anchor="middle" font-size="13" fill="#14532d">ok: app is back → exit 0，worker 退场</text>
+
+  <!-- B15 新实例 -->
+  <rect x="250" y="1514" width="320" height="52" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="410" y="1534" text-anchor="middle" font-size="12" fill="#334155">新实例就绪：窗口与会话恢复，按钮随新页面加载</text>
+  <text x="410" y="1552" text-anchor="middle" font-size="11" fill="#334155">（宿主半边装完热生效；worker 每次重启从磁盘现读）</text>
+</svg>
