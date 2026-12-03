@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Actualiser / Redémarrer",
+    "description": "Ajoute des boutons pour actualiser la page et redémarrer l'application dans la barre de menu supérieure.",
+    "detail": "docs/DETAIL.md"
+  }
+}

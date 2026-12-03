@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Neu laden / Neu starten",
+    "description": "Fügt der oberen Menüleiste Schaltflächen zum Neuladen der Seite und zum Neustarten der App hinzu.",
+    "detail": "docs/DETAIL.md"
+  }
+}

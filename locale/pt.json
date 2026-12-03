@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Recarregar / Reiniciar",
+    "description": "Adiciona botões para recarregar a página e reiniciar a aplicação na barra de menu superior.",
+    "detail": "docs/DETAIL.md"
+  }
+}

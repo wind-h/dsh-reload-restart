@@ -34,7 +34,7 @@ plugin_manager remove_bundle dsh-reload-restart
 - 「重启」由一个独立后台进程完成：关应用 → 等端口释放 → 清理累积的会话 Cookie → 重新拉起应用。技术细节见 [docs/DETAIL.md](docs/DETAIL.md)。
 - 日志在 `%DSH_HOME%\logs\dsh-reload-restart-*.log`；觉得「点了没反应」时先看这里。
 - 重启接口只接受本机请求，并要求自定义请求头，跨站网页无法调用。
-- 界面语言跟随应用语言（中文 / English）。
+- 界面语言跟随应用语言，支持桌面壳内置的全部 8 种：中文 / English / 日本語 / Español / Français / Deutsch / Русский / Português。
 
 ## License
 

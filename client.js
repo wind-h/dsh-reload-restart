@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
 
     const RESTART_URL = '/dsh-reload-restart/restart'
     const PING_URL = '/dsh-reload-restart/ping'
-    const CLIENT_VERSION = '1.14.1'
+    const CLIENT_VERSION = '1.15.0'
 
     function api(path) {
       const relative = String(path).replace(/^\/+/, '')
@@ -50,7 +50,8 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------------ *
      * i18n — 与桌面壳同一套语义（preload 的 resolveDesktopLocale）：
-     * 语言源是 <html lang>，取主子标签，zh → zh-CN，其余 → en；
+     * 语言源是 <html lang>，取主子标签；壳支持 zh/ja/es/fr/de/ru/pt 八种
+     * 字典（en 为基座），命中则用对应文案，未命中回退 en；
      * lang 属性变化时实时跟随（见 apply 里的 MutationObserver）。
      * ------------------------------------------------------------------ */
     const LOCALES = {
@@ -90,11 +91,120 @@ window.__ModuleLoader__.load({
         incompleteTitle: 'Restart not completed',
         incompleteDescription: 'The app did not close — the previous restart may not have finished. You can try again; if it keeps happening, check logs/dsh-reload-restart-*.log.',
       },
+      ja: {
+        refreshLabel: '更新',
+        refreshAria: 'ページを再読み込み',
+        restartLabel: '再起動',
+        restartAria: 'アプリを再起動',
+        restarting: '再起動中…',
+        confirmTitle: 'DeepSeek Harness を再起動',
+        confirmDescription: 'アプリは完全に終了し、数秒後に自動的に再び開きます。セッション記録は保持されますが、保存していない画面の状態は再起動時に失われます。',
+        cancelLabel: 'キャンセル',
+        closeLabel: '閉じる',
+        confirmLabel: '再起動',
+        confirmFallback: 'DeepSeek Harness を再起動しますか？\n\n画面はアプリと一緒に閉じられ、数秒後に自動的に再び開きます。',
+        failTitle: '再起動に失敗しました',
+        failNoHost: 'ホスト側が応答していません（プラグインが完全にインストールされていないか、カーネルが停止している可能性があります）。',
+        failRequest: '再起動リクエストが成功しませんでした: ',
+        incompleteTitle: '再起動が完了していません',
+        incompleteDescription: 'アプリは閉じられませんでした——前回の再起動が完了していない可能性があります。もう一度お試しください。繰り返し発生する場合は logs/dsh-reload-restart-*.log を確認してください。',
+      },
+      es: {
+        refreshLabel: 'Recargar',
+        refreshAria: 'Recargar la página',
+        restartLabel: 'Reiniciar',
+        restartAria: 'Reiniciar la aplicación',
+        restarting: 'Reiniciando…',
+        confirmTitle: 'Reiniciar DeepSeek Harness',
+        confirmDescription: 'La aplicación se cerrará por completo y se volverá a abrir automáticamente en unos segundos. Las sesiones se conservan; el estado no guardado de la interfaz se perderá al reiniciar.',
+        cancelLabel: 'Cancelar',
+        closeLabel: 'Cerrar',
+        confirmLabel: 'Reiniciar',
+        confirmFallback: '¿Reiniciar DeepSeek Harness?\n\nLa interfaz se cerrará junto con la aplicación y se volverá a abrir automáticamente en unos segundos.',
+        failTitle: 'Error al reiniciar',
+        failNoHost: 'El lado del host no responde (puede que el plugin no esté instalado por completo o que el kernel se haya detenido).',
+        failRequest: 'La solicitud de reinicio no tuvo éxito: ',
+        incompleteTitle: 'Reinicio no completado',
+        incompleteDescription: 'La aplicación no se cerró — es posible que el reinicio anterior no se haya completado. Puede intentarlo de nuevo; si se repite, consulte logs/dsh-reload-restart-*.log.',
+      },
+      fr: {
+        refreshLabel: 'Actualiser',
+        refreshAria: 'Actualiser la page',
+        restartLabel: 'Redémarrer',
+        restartAria: 'Redémarrer l\'application',
+        restarting: 'Redémarrage…',
+        confirmTitle: 'Redémarrer DeepSeek Harness',
+        confirmDescription: 'L\'application se fermera complètement et se rouvrira automatiquement dans quelques secondes. Les sessions sont conservées ; l\'état non enregistré de l\'interface sera perdu au redémarrage.',
+        cancelLabel: 'Annuler',
+        closeLabel: 'Fermer',
+        confirmLabel: 'Redémarrer',
+        confirmFallback: 'Redémarrer DeepSeek Harness ?\n\nL\'interface se fermera avec l\'application et se rouvrira automatiquement dans quelques secondes.',
+        failTitle: 'Échec du redémarrage',
+        failNoHost: 'Le côté hôte ne répond pas (le plugin est peut-être incomplet ou le noyau s\'est arrêté).',
+        failRequest: 'La demande de redémarrage a échoué : ',
+        incompleteTitle: 'Redémarrage non terminé',
+        incompleteDescription: 'L\'application ne s\'est pas fermée — le redémarrage précédent n\'a peut-être pas abouti. Vous pouvez réessayer ; si cela se reproduit, consultez logs/dsh-reload-restart-*.log.',
+      },
+      de: {
+        refreshLabel: 'Neu laden',
+        refreshAria: 'Seite neu laden',
+        restartLabel: 'Neu starten',
+        restartAria: 'App neu starten',
+        restarting: 'Neustart…',
+        confirmTitle: 'DeepSeek Harness neu starten',
+        confirmDescription: 'Die App wird vollständig geschlossen und nach wenigen Sekunden automatisch wieder geöffnet. Sitzungen bleiben erhalten; nicht gespeicherte Oberflächenzustände gehen beim Neustart verloren.',
+        cancelLabel: 'Abbrechen',
+        closeLabel: 'Schließen',
+        confirmLabel: 'Neu starten',
+        confirmFallback: 'DeepSeek Harness neu starten?\n\nDie Oberfläche wird zusammen mit der App geschlossen und nach wenigen Sekunden automatisch wieder geöffnet.',
+        failTitle: 'Neustart fehlgeschlagen',
+        failNoHost: 'Die Host-Seite antwortet nicht (das Plugin ist möglicherweise unvollständig installiert oder der Kernel wurde gestoppt).',
+        failRequest: 'Die Neustart-Anforderung ist fehlgeschlagen: ',
+        incompleteTitle: 'Neustart nicht abgeschlossen',
+        incompleteDescription: 'Die App wurde nicht geschlossen — der vorherige Neustart wurde möglicherweise nicht abgeschlossen. Sie können es erneut versuchen; falls es wiederholt auftritt, prüfen Sie logs/dsh-reload-restart-*.log.',
+      },
+      ru: {
+        refreshLabel: 'Обновить',
+        refreshAria: 'Обновить страницу',
+        restartLabel: 'Перезапуск',
+        restartAria: 'Перезапустить приложение',
+        restarting: 'Перезапуск…',
+        confirmTitle: 'Перезапуск DeepSeek Harness',
+        confirmDescription: 'Приложение полностью закроется и через несколько секунд откроется автоматически. Сеансы сохранятся; несохранённое состояние интерфейса будет потеряно при перезапуске.',
+        cancelLabel: 'Отмена',
+        closeLabel: 'Закрыть',
+        confirmLabel: 'Перезапустить',
+        confirmFallback: 'Перезапустить DeepSeek Harness?\n\nИнтерфейс закроется вместе с приложением и через несколько секунд откроется автоматически.',
+        failTitle: 'Не удалось перезапустить',
+        failNoHost: 'Хостовая часть не отвечает (возможно, плагин установлен не полностью или ядро остановлено).',
+        failRequest: 'Не удалось выполнить запрос на перезапуск: ',
+        incompleteTitle: 'Перезапуск не завершён',
+        incompleteDescription: 'Приложение не закрылось — возможно, предыдущий перезапуск не был завершён. Можно попробовать ещё раз; если проблема повторяется, проверьте logs/dsh-reload-restart-*.log.',
+      },
+      pt: {
+        refreshLabel: 'Recarregar',
+        refreshAria: 'Recarregar a página',
+        restartLabel: 'Reiniciar',
+        restartAria: 'Reiniciar a aplicação',
+        restarting: 'Reiniciando…',
+        confirmTitle: 'Reiniciar o DeepSeek Harness',
+        confirmDescription: 'A aplicação será totalmente fechada e reabrirá automaticamente em alguns segundos. As sessões são preservadas; o estado não salvo da interface será perdido ao reiniciar.',
+        cancelLabel: 'Cancelar',
+        closeLabel: 'Fechar',
+        confirmLabel: 'Reiniciar',
+        confirmFallback: 'Reiniciar o DeepSeek Harness?\n\nA interface será fechada junto com a aplicação e reabrirá automaticamente em alguns segundos.',
+        failTitle: 'Falha ao reiniciar',
+        failNoHost: 'O lado do host não responde (o plugin pode não estar totalmente instalado ou o kernel foi interrompido).',
+        failRequest: 'A solicitação de reinício não teve sucesso: ',
+        incompleteTitle: 'Reinício não concluído',
+        incompleteDescription: 'A aplicação não foi fechada — o reinício anterior pode não ter sido concluído. Pode tentar novamente; se repetir, consulte logs/dsh-reload-restart-*.log.',
+      },
     }
     function resolveLocale() {
       const lang = (typeof document !== 'undefined' && document.documentElement.lang) || ''
       const primary = String(lang).toLowerCase().split('-')[0]
-      return primary === 'zh' ? LOCALES['zh-CN'] : LOCALES.en
+      if (primary === 'zh') return LOCALES['zh-CN']
+      return LOCALES[primary] || LOCALES.en
     }
     let t = resolveLocale()
     // 菜单栏按钮的引用，供 lang 变化时刷新文案（mountBar 里赋值）。

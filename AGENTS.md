@@ -26,7 +26,7 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 7. **确认框按钮放 `Modal` 的 children 里，不放 footer 插槽**（footer 位于 Modal 的「外部点击」判定区外，点击会先触发 onClose）。
 8. **弹窗 Promise 结算顺序**：`settle()` 必须**先 `dialogState = null` 再 `publishDialog(null)`**——否则 publishDialog 的「顶掉旧弹窗」逻辑会抢先用 false 结算当前 Promise（v1.4.7 修过的真实 bug：所有按钮点击都静默变「取消」）。
 9. **刷新不做任何预检**：`location.reload()` 本身就是纠正过期插件清单快照的手段；v1.4.3 删掉过启动快照探测（会造成「旧客户端拦住刷新、只能重启」的死锁）。
-10. **界面文案一律走 `client.js` 的 `LOCALES` 字典**，不许硬编码中文。语言语义与桌面壳一致（preload 的 `resolveDesktopLocale`）：源是 `<html lang>`，主子标签匹配，`zh` → zh-CN，其余 → en；`apply()` 里的 MutationObserver 监听 lang 属性变化实时刷新按钮文案。
+10. **界面文案一律走 `client.js` 的 `LOCALES` 字典**，不许硬编码中文。语言语义与桌面壳一致（preload 的 `resolveDesktopLocale`，壳共 8 种字典：en 基座 + zh/ja/es/fr/de/ru/pt）：源是 `<html lang>`，主子标签匹配，命中字典用对应文案（`zh` → zh-CN），未命中回退 en；`apply()` 里的 MutationObserver 监听 lang 属性变化实时刷新按钮文案。新增语言时同步加 `locale/<lang>.json` 并入 `package.json` 的 `files` 白名单。
 11. **强杀是唯一关壳方式，托盘幽灵靠事后清理**：壳的优雅退出在 Electron 44 下走不通——`WM_ENDSESSION` 处理器在 `!Browser::Get()->is_quitting()` 时直接 `TerminateCurrentProcessImmediately(0)`（native_window_views_win.cc），而壳的 `session-end` 处理器只置位不 quit；`WM_CLOSE` 只会触发「隐藏到托盘」。所以 worker 一律直接 `process.kill` 主进程。托盘幽灵清理（win32，零侵入）：壳托盘的宿主窗口是 Electron 自建的 `Electron_NotifyIconHostWindow`，图标按 (hwnd, uID) 在 Explorer 登记，`Shell_NotifyIcon(NIM_DELETE)` 不校验调用者归属——**杀壳前**按 pid+类名找到宿主窗口（杀完 pid 就查不到归属了），**杀壳后**对它逐 uID 0..63 发跨进程 NIM_DELETE；hwnd 是壳专属，不会误删别的进程的图标。清理失败只记日志，绝不阻塞重启。
 
 ## 修改与发布流程

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "更新 / 再起動",
+    "description": "トップメニューバーにページ更新とアプリ再起動のボタンを追加します。",
+    "detail": "docs/DETAIL.md"
+  }
+}
