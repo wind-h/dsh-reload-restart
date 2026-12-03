@@ -1,40 +1,49 @@
-# 刷新 / 重启（dsh-reload-restart）
+# Reload / Restart (dsh-reload-restart)
 
 [![worker selftest](https://github.com/wind-h/dsh-reload-restart/actions/workflows/selftest.yml/badge.svg)](https://github.com/wind-h/dsh-reload-restart/actions/workflows/selftest.yml)
 
-为 DeepSeek Harness 桌面版的**顶部菜单栏**（「应用 / 编辑」右侧）添加两个按钮：
+English | [简体中文](README.zh-CN.md)
 
-- **刷新** — 立即重新加载页面。
-- **重启** — 确认后重启整个应用：界面关闭，几秒后自动重新打开。全程无黑窗、无报错弹窗。
+Adds two buttons to the **top menu bar** of the DeepSeek Harness desktop app (to the right of "App / Edit"):
 
-## 安装
+- **Refresh** — reloads the page immediately.
+- **Restart** — after confirmation, restarts the whole app: the window closes and reopens by itself a few seconds later. No black console window, no error dialogs.
 
-在 DSH 会话里任选一条：
+## Install
+
+Run either of these in a DSH session:
 
 ```bash
 dsh plugin add dsh-reload-restart
 dsh plugin add github:wind-h/dsh-reload-restart
 ```
 
-> 已安装过时，先 `plugin_manager remove_bundle dsh-reload-restart` 再装。
+> If a previous copy is installed, run `plugin_manager remove_bundle dsh-reload-restart` first.
 
-## 要求
+## Requirements
 
-- 桌面版 DeepSeek Harness。Windows 上完整验证；macOS / Linux（含 AppImage）走同一条重启流水线，代码已适配但未实机验证，遇到问题欢迎提 issue。
-- Web 版没有应用壳，「重启」会提示不可用，「刷新」不受影响。
+- DeepSeek Harness **desktop** edition. Fully verified on Windows; macOS / Linux (including AppImage) run the same restart pipeline and are adapted but not verified on real machines — issues are welcome.
+- On the **web** edition there is no app shell to relaunch: "Restart" reports itself unavailable, "Refresh" is unaffected.
 
-## 卸载
+## Uninstall
 
 ```bash
 plugin_manager remove_bundle dsh-reload-restart
 ```
 
-## 说明
+## Notes
 
-- 「重启」由一个独立后台进程完成：关应用 → 等端口释放 → 清理累积的会话 Cookie → 重新拉起应用。技术细节见 [docs/DETAIL.md](docs/DETAIL.md)。
-- 日志在 `%DSH_HOME%\logs\dsh-reload-restart-*.log`；觉得「点了没反应」时先看这里。
-- 重启接口只接受本机请求，并要求自定义请求头，跨站网页无法调用。
-- 界面语言跟随应用语言，支持桌面壳内置的全部 8 种：中文 / English / 日本語 / Español / Français / Deutsch / Русский / Português。
+- "Restart" is carried out by an independent background process: close the app → wait for the port to be released → prune accumulated session cookies → relaunch the app. Technical details in [docs/DETAIL.md](docs/DETAIL.md).
+- Restart is **refused while a plugin install or update is running** (HTTP 409): the UI shows a "try again after it finishes" notice instead of a generic failure, because killing an install mid-flight leaves broken dependencies behind.
+- A dry-run endpoint exercises the whole pipeline **without killing or relaunching anything** — useful to check why a restart misbehaves:
+
+  ```bash
+  curl -X POST -H "x-dsh-reload-restart: restart" "http://127.0.0.1:<port>/dsh-reload-restart/restart?dryrun=1"
+  ```
+
+- Logs live at `%DSH_HOME%\logs\dsh-reload-restart-*.log`; if a click "does nothing", look there first.
+- The restart endpoint only accepts loopback requests with a custom header, so cross-site pages cannot call it.
+- UI language follows the app language and covers all 8 built-in desktop locales: 中文 / English / 日本語 / Español / Français / Deutsch / Русский / Português.
 
 ## License
 

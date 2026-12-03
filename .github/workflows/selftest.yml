@@ -11,7 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # windows-latest 全量跑平台场景 A/C（selftest 在 CI=true 下不跳 win32）；
+        # 本机 win32 默认仍只跑场景 0/D/E/F，桌面全链路由真实应用覆盖。
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +23,7 @@ jobs:
       - run: node test/worker-selftest.mjs
       # 失败时把测试的失败现场（场景名 + 各 worker 日志 + 隔离 env）塞进
       # ::error:: annotation——日志下载要 admin 权限，annotation 走公开 API 可读。
-      - if: failure()
+      - if: failure() && runner.os != 'Windows'
         run: |
           DIAG=$( { [ -e /tmp/dsh-restart-fail-diag.txt ] && { echo '---- fail ----'; tail -c 800 /tmp/dsh-restart-fail-diag.txt; };
                     for f in /tmp/dsh-restart-*/worker.log; do
@@ -30,3 +32,18 @@ jobs:
                       tail -c 1200 "$f"
                     done; } 2>&1 | head -c 3600 )
           echo "::error::selftest failed — diag below%0A${DIAG//$'\n'/%0A}"
+      # Windows runner 的失败现场：node 的 os.tmpdir() 落在 %TEMP%，bash 的 /tmp
+      # 不是同一个目录，用 pwsh 单独取。
+      - if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $parts = @()
+          $diag = Join-Path $env:TEMP 'dsh-restart-fail-diag.txt'
+          if (Test-Path $diag) { $parts += '---- fail ----'; $parts += (Get-Content $diag -Tail 20 | Out-String) }
+          Get-ChildItem -Path $env:TEMP -Filter 'dsh-restart-*' -Directory | ForEach-Object {
+            $log = Join-Path $_.FullName 'worker.log'
+            if (Test-Path $log) { $parts += "---- $log ----"; $parts += (Get-Content $log -Tail 30 | Out-String) }
+          }
+          $text = (($parts -join "`n") -replace "`r", '')
+          if ($text.Length -gt 3600) { $text = $text.Substring(0, 3600) }
+          Write-Output "::error::selftest failed — diag below%0A$($text -replace "`n", '%0A')"

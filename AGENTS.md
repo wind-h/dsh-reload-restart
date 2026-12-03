@@ -28,9 +28,12 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 9. **刷新不做任何预检**：`location.reload()` 本身就是纠正过期插件清单快照的手段；v1.4.3 删掉过启动快照探测（会造成「旧客户端拦住刷新、只能重启」的死锁）。
 10. **界面文案一律走 `client.js` 的 `LOCALES` 字典**，不许硬编码中文。语言语义与桌面壳一致（preload 的 `resolveDesktopLocale`，壳共 8 种字典：en 基座 + zh/ja/es/fr/de/ru/pt）：源是 `<html lang>`，主子标签匹配，命中字典用对应文案（`zh` → zh-CN），未命中回退 en；`apply()` 里的 MutationObserver 监听 lang 属性变化实时刷新按钮文案。新增语言时同步加 `locale/<lang>.json` 并入 `package.json` 的 `files` 白名单。
 11. **强杀是唯一关壳方式，托盘幽灵靠事后清理**：壳的优雅退出在 Electron 44 下走不通——`WM_ENDSESSION` 处理器在 `!Browser::Get()->is_quitting()` 时直接 `TerminateCurrentProcessImmediately(0)`（native_window_views_win.cc），而壳的 `session-end` 处理器只置位不 quit；`WM_CLOSE` 只会触发「隐藏到托盘」。所以 worker 一律直接 `process.kill` 主进程。托盘幽灵清理（win32，零侵入）：壳托盘的宿主窗口是 Electron 自建的 `Electron_NotifyIconHostWindow`，图标按 (hwnd, uID) 在 Explorer 登记，`Shell_NotifyIcon(NIM_DELETE)` 不校验调用者归属——**杀壳前**按 pid+类名找到宿主窗口（杀完 pid 就查不到归属了），**杀壳后**对它逐 uID 0..63 发跨进程 NIM_DELETE；hwnd 是壳专属，不会误删别的进程的图标。清理失败只记日志，绝不阻塞重启。
+12. **安装进行中拒绝重启，但三信号全部 fail-open**：插件安装/更新在内核里跑 pnpm，重启会腰斩它留下半写的 node_modules。`installBusy()` 取三信号之或：①内核事件 `plugin-manager/install-state` 的 installing/cancelling/applying 相位（内核**从不播完成**，相位自行过期：installing/cancelling 10 分钟、applying 15 秒）；②profile 清单（pnpm-lock.yaml / node_modules/.modules.yaml）mtime 10 秒内；③pnpm 进程探针——后台 `setInterval` 30 秒刷缓存，**绝不进 POST 同步路径**（PowerShell 起进程几百毫秒到 4 秒，会拖慢重启点击）；探针只认 pnpm 的**安装类子命令**（`add/install/i/up/update/remove/rm/uninstall/link`，win/POSIX 同一形状正则），长驻的 `pnpm dev` 或路径恰好含 pnpm 的进程不算忙。查不到＝不忙（宁可放过不可误拦）。`installBusy()` 返回命中信号名（`phase:…`/`manifest`/`pnpm-probe`，null=不忙），409 的 diag 日志据此精确归因。演练请求（`?dryrun=1`）**不受此闸拦截**——演练就是要报告「现在能不能重启」。dryrun 的 worker 失败/`error` 事件**绝不触发兜底关壳**，也不解锁一次性闸。
+13. **演练模式（dryrun）只读不改**：worker 收到 `DSH_RESTART_DRYRUN=1` 后走全流程诊断（参数解析、身份校验、托盘窗口查找、Cookie 只读计数）但跳过一切破坏性动作（杀壳、NIM_DELETE 清扫、端口等待与补刀、Cookie 备份删除、重新拉起），结尾报 `[dryrun] ok` 后 exit 0。NIM_DELETE 清扫在演练里**绝对禁止**——图标还活着，删了托盘就真空了。身份 fatal 失配在演练里仍中止（exit 1，诊断目的）。
 
 ## 修改与发布流程
 
+0. **绝不自行 commit/push/npm publish**：实现+验证完成后停下来向用户汇报，用户明确说「提交/推送/发布」才执行对应动作。
 1. 改本目录文件（installed bundle 是 link，无需拷贝）。
 2. **版本号两处同步**：`package.json` 的 `version` + `client.js` 的 `CLIENT_VERSION` 常量（用于 diag 上报核对客户端实际加载版本）。
 3. 语法检查：`node --check index.js client.js assets/restart-app.mjs assets/argv.mjs assets/tray-ghost.mjs`。
@@ -42,8 +45,10 @@ DSH 插件机制参考：工作区根目录的 `PLUGIN-AI-GUIDE.md`（完整开�
 - 路由存活：`curl http://127.0.0.1:<port>/dsh-reload-restart/ping` → `{"ok":true}`。**端口每次重启都会变**，以系统上下文里的 Web GUI URL 为准。
 - 完整重启验证要用户自己点（不要替用户重启应用）；需要代测时用带头的 curl：
   `curl -X POST -H "x-dsh-reload-restart: restart" http://127.0.0.1:<port>/dsh-reload-restart/restart`
-- 日志：`%DSH_HOME%\logs\dsh-reload-restart-restart.log`（worker 轨迹，成功结尾 `ok: app is back`）、`dsh-reload-restart-diag.log`（阶段探针）。
-- 跨平台自测：push 触发 GitHub Actions 在 ubuntu/macos 真内核上跑 `node test/worker-selftest.mjs`（见 `.github/workflows/selftest.yml`，覆盖杀壳/端口释放/Cookie 清理/APPIMAGE 入口）。Windows 本机也能跑该脚本：场景 0（纯函数+真实查询冒烟）、版本同步断言、场景 D（PID 复用防护）、场景 E（托盘幽灵：结构断言全平台 + win32 用自身 pid/假 hwnd 真跑 PS 链路）在本机执行，平台场景（A/B/C 全链路）由 CI 覆盖。
+- 排查「重启为什么没动静」用演练端点（走全诊断、绝不杀壳不拉起，不解锁一次性闸）：
+  `curl -X POST -H "x-dsh-reload-restart: restart" "http://127.0.0.1:<port>/dsh-reload-restart/restart?dryrun=1"`
+- 日志：`%DSH_HOME%\logs\dsh-reload-restart-restart.log`（worker 轨迹，成功结尾 `ok: app is back`；演练结尾 `[dryrun] ok: report complete`）、`dsh-reload-restart-diag.log`（阶段探针）。
+- 跨平台自测：push 触发 GitHub Actions 在 ubuntu/macos/windows 真机上跑 `node test/worker-selftest.mjs`（见 `.github/workflows/selftest.yml`，覆盖杀壳/参数保留/端口释放/Cookie 清理/APPIMAGE 入口）。本机也能跑该脚本：场景 0（纯函数+真实查询冒烟）、版本同步断言、场景 F（8 语言资产完整性）、场景 D（PID 复用防护）、场景 E（托盘幽灵）默认执行；平台场景（A/B/C 全链路）在本机默认跳过、CI 覆盖（CI=true 使 windows runner 也全量跑；本机强制全量设 `DSH_RESTART_SELFTEST_WIN=1`）。
 - 诊断探针模式：客户端在关键阶段 `fetch(ping?stage=xxx)`，宿主把 ping/restart 每个请求记入 diag 日志——「用户说没反应」时先看这里定位断在哪一步（v1.4.4–1.4.7 就是这样定位出弹窗结算 bug 的）。
 
 ## 环境陷阱（本机工具链）

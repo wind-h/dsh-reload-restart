@@ -26,6 +26,8 @@
 - 接手失败的兜底：内核发出自身 shutdown 消息后退出——这会弹应用原生的恢复对话框，其中「重启」按钮即是应用自己的重启路径（丑但不卡死）。
 - 应用可执行文件来自宿主进程自身的 `process.execPath`（桌面端即应用 exe）。
 - 重启保留原始命令行参数：worker 在杀主进程前查询其创建时的完整命令行（Windows 用 WMI `Win32_Process`，macOS 用 `ps`，Linux 直接读 `/proc/<pid>/cmdline`），校验可执行文件确实是本应用后按原参数重新拉起——带自定义参数（快捷方式参数、调试开关等）启动的应用重启后不丢参数。查询失败一律退回裸 exe 拉起，绝不阻塞重启；唯一例外是 Windows 的 ExecutablePath 失配（OS 记录的映像路径不是目标 exe，即 PID 复用证据）：视为身份校验失败，worker 直接中止重启（exit 1，宿主重开一次性闸可重试）；ExecutablePath 查询不到（受保护进程/权限不足）不算失配，与 POSIX 的 argv[0] 失配一样只是软失败（脚本 / wrapper 改写 argv[0] 属正常），照常重启。解析逻辑在 `assets/argv.mjs`，与 `test/worker-selftest.mjs` 共用同一份实现（场景 0 单元断言、版本同步断言、场景 D 复用防护、场景 E 托盘幽灵链路在 Windows 本机即可跑，场景 C 端到端覆盖参数保留）。
+- **安装进行中拒绝重启**：插件安装/更新在内核里跑 pnpm，重启会把安装腰斩、留下半写的 node_modules。宿主用三个独立信号判定「安装中」，任一为真即以 409 `{ error: "installing" }` 拒绝真实重启（客户端换「等装完再试」文案，不算异常失败）：①内核事件 `plugin-manager/install-state` 的 installing/cancelling/applying 相位——内核从不播报「完成」，相位自行过期（installing/cancelling 10 分钟、applying 15 秒）；②profile 清单（`pnpm-lock.yaml` / `node_modules/.modules.yaml`）10 秒内被写过——抓「刚装完」的瞬间；③pnpm 进程探针（Windows 用 PowerShell `Get-CimInstance` 查 node 进程命令行含 `pnpm`，约定 exit 3=忙以避开 PowerShell 自身错误的 exit 1；POSIX 用 `pgrep -f pnpm`）——后台 30 秒刷一次缓存，POST 同步路径零开销（探针起进程要几百毫秒到 4 秒，不能拖慢重启点击）。三个信号全查不到＝放行（fail-open：宁可放过一次危险点击，不可永远拦住正常重启）。
+- **演练模式（dry run）**：`POST /restart?dryrun=1` 走完整诊断流程但绝不杀壳、绝不重新拉起——worker 只做参数解析、主进程身份校验、托盘宿主窗口查找（不清扫，图标还活着）、Cookie 只读计数，逐项报进日志后以 `[dryrun] ok: report complete` 收尾 exit 0。演练不受安装中闸拦截（它就是要报告「现在能不能重启」）、不解锁一次性闸、失败绝不触发兜底关壳。排查「点了重启没动静」时先用它。
 
 ## 注意事项
 

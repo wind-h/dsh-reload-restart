@@ -38,6 +38,12 @@
  * 拉起前会在主进程还活着时查它的原始命令行（Win32_Process / ps / /proc，见 argv.mjs），
  * 按原参数重新拉起；查不到就退回裸 exe 拉起，绝不因查询失败阻塞重启。唯一例外：
  * win32 ExecutablePath 失配＝PID 复用证据，中止重启（exit 1），绝不误杀无关进程。
+ *
+ * 演练模式（DSH_RESTART_DRYRUN=1，宿主半边经 POST /restart?dryrun=1 传入）：
+ * 走完整个诊断流程——查原始参数、身份校验、托盘窗口查询、端口状态、Cookie
+ * 计数——但不杀进程、不清 Cookie、不拉起。用于「这次重启能不能成」的预检与
+ * 「点了没反应」的故障定位。身份失配（PID 复用）在演练里同样报错退出，因为
+ * 那是真重启也会中止的问题。
  */
 
 import { spawn } from 'node:child_process'
@@ -57,6 +63,8 @@ const toNumber = (value, fallback) => {
 }
 const port = toNumber(portArg, 0)
 const delayMs = Math.min(600000, Math.max(0, toNumber(delayArg, 1200)))
+// 演练模式：只诊断不动手（不杀、不清、不拉起）。宿主半边经 env 传入。
+const dryrun = process.env.DSH_RESTART_DRYRUN === '1'
 
 // 日志上限 256KB，超限轮转为 .old（与宿主半边的 diag 日志同策略）。
 const LOG_CAP = 256 * 1024
@@ -100,7 +108,7 @@ function kill(pid) {
   }
 }
 
-log(`start parent=${parentPid} host=${hostPid} exe=${exePath} delay=${delayMs}ms`)
+log(`start parent=${parentPid} host=${hostPid} exe=${exePath} delay=${delayMs}ms${dryrun ? ' [dryrun]' : ''}`)
 
 // 没有可拉起的 exe 就在动手之前中止：绝不能先把壳杀了才发现拉不回来
 // （宿主半边传的是 process.execPath，正常永远非空；这是防御性守卫）。
@@ -146,17 +154,30 @@ await sleep(delayMs)
 {
   const pid = Number(parentPid)
   const trayHosts = await Promise.race([trayHostsPromise, sleep(5000).then(() => [])])
-  kill(pid)
-  // 强杀后壳来不及 NIM_DELETE，Explorer 留一张死图标。杀完立刻清扫，条目还
-  // 热着。不 await：让端口轮询先跑起来；worker 活到拉起校验之后，远长于清理
-  // 耗时。race 超时路径下这里拿到的是迟到的 hwnd 列表（空数组＝没查到，空跑）。
-  trayHostsPromise.then((hosts) => clearTrayGhostIcons(hosts, log)).catch(() => {})
+  if (dryrun) {
+    // 演练：只报告「会杀谁、托盘清扫是否就绪」，绝不清扫——图标还热着。
+    log(`[dryrun] would kill parent ${pid}${trayHosts.length ? `, tray ghost cleanup ready (${trayHosts.length} host window(s))` : ''}; kill/NIM_DELETE skipped`)
+  } else {
+    kill(pid)
+    // 强杀后壳来不及 NIM_DELETE，Explorer 留一张死图标。杀完立刻清扫，条目还
+    // 热着。不 await：让端口轮询先跑起来；worker 活到拉起校验之后，远长于清理
+    // 耗时。race 超时路径下这里拿到的是迟到的 hwnd 列表（空数组＝没查到，空跑）。
+    trayHostsPromise.then((hosts) => clearTrayGhostIcons(hosts, log)).catch(() => {})
+  }
 }
 
 // 3) 等端口释放（内核收尾 + 退出）；150ms 步进轮询（12 秒总时限不变，只是
 //    平均快 ~350ms），迟迟不放就补一刀内核，避免新实例撞端口起不来。
 let released = false
-if (port > 0) {
+if (dryrun) {
+  // 演练：只报当前端口开合，不等待、不补刀。
+  if (port > 0) {
+    const open = await portOpen()
+    log(`[dryrun] port ${port} currently ${open ? 'open (app still running)' : 'closed'}; release wait skipped`)
+  } else {
+    log('[dryrun] no port signal; release wait skipped')
+  }
+} else if (port > 0) {
   for (let i = 0; i < 80; i += 1) {
     await sleep(150)
     if (!(await portOpen())) {
@@ -181,21 +202,49 @@ if (port > 0) {
 // 4) 清理累积的会话 Cookie。桌面版每次启动换端口，认证 Cookie 名里编着端口、
 //    却按域名存储不分端口，每重启一次多一条；堆到约 70 条时请求头超 16KB，下次
 //    启动会认证失败。此刻应用必须已完全退出（端口已释放），数据库才没人占着。
+// Chromium 用户数据目录按平台（数据目录被重定位时遵循标准环境变量，缺省再落回 home）：
+// win = %APPDATA%，linux = $XDG_CONFIG_HOME（Chromium 的配置目录本身尊重它）；
+// mac = ~/Library/Application Support（无环境变量覆盖机制）
+async function cookieDbPath() {
+  const { join } = await import('node:path')
+  const { homedir } = await import('node:os')
+  const dataRoot = process.platform === 'win32'
+    ? (process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'))
+    : process.platform === 'darwin'
+      ? join(homedir(), 'Library', 'Application Support')
+      : (process.env.XDG_CONFIG_HOME || join(homedir(), '.config'))
+  return join(dataRoot, '@deepseek-ai', 'dsh-desktop', 'Network', 'Cookies')
+}
+
+// 演练模式专用的只读计数：readOnly 连接，绝不写备份、绝不动数据。
+async function reportCookieCount() {
+  try {
+    const { DatabaseSync } = await import('node:sqlite')
+    const { existsSync } = await import('node:fs')
+    const dbPath = await cookieDbPath()
+    if (!existsSync(dbPath)) {
+      log('[dryrun] cookie db missing; nothing to prune')
+      return
+    }
+    const db = new DatabaseSync(dbPath, { readOnly: true })
+    const n = db.prepare(
+      "select count(*) as n from cookies where host_key = '127.0.0.1' and name like 'dsh-auth-%'",
+    ).get().n
+    db.close()
+    log(`[dryrun] cookies ${n}; would ${n > 30 ? 'prune (backup + delete + vacuum)' : 'skip (<= 30)'}`)
+  } catch (error) {
+    // 应用活着时 Chromium 独占锁着 Cookies 库（SQLITE_CANTOPEN），演练期读不到是
+    // 预期现象；真实重启在杀壳后才读，那时锁已释放。把原因写清楚，别让用户慌。
+    log(`[dryrun] cookie count unavailable (${error.message}; the live app holds the cookie db lock — real restarts read it after the app exits)`)
+  }
+}
+
 async function pruneAuthCookies() {
   try {
     const { DatabaseSync } = await import('node:sqlite')
     const { join } = await import('node:path')
-    const { homedir } = await import('node:os')
     const { existsSync, copyFileSync } = await import('node:fs')
-    // Chromium 用户数据目录按平台（数据目录被重定位时遵循标准环境变量，缺省再落回 home）：
-    // win = %APPDATA%，linux = $XDG_CONFIG_HOME（Chromium 的配置目录本身尊重它）；
-    // mac = ~/Library/Application Support（无环境变量覆盖机制）
-    const dataRoot = process.platform === 'win32'
-      ? (process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'))
-      : process.platform === 'darwin'
-        ? join(homedir(), 'Library', 'Application Support')
-        : (process.env.XDG_CONFIG_HOME || join(homedir(), '.config'))
-    const dbPath = join(dataRoot, '@deepseek-ai', 'dsh-desktop', 'Network', 'Cookies')
+    const dbPath = await cookieDbPath()
     if (!existsSync(dbPath)) {
       log('cookie db missing, skip')
       return
@@ -235,7 +284,9 @@ async function pruneAuthCookies() {
 // 只有确认端口已释放（内核确实退了）才清理 Cookie：绝不动一个可能还活着
 // 的应用的库。没有端口信号（port<=0）同样视为未确认。重启本体不受影响，
 // 继续往下走拉起流程（撞锁的实例会退出，还有重试兜底）。
-if (released) {
+if (dryrun) {
+  await reportCookieCount()
+} else if (released) {
   await pruneAuthCookies()
 } else {
   log(port > 0 ? 'port STILL BUSY, skip cookie prune' : 'no port signal, skip cookie prune')
@@ -281,6 +332,12 @@ async function waitAlive(pid, ms) {
   return alive(pid)
 }
 
+if (dryrun) {
+  // 演练终点：报告「会拉起什么」，然后就此打住——真重启从这里开始动手。
+  log(`[dryrun] would launch ${launchTarget()} with args ${JSON.stringify(launchArgs)} (ELECTRON_RUN_AS_NODE would be stripped)`)
+  log('[dryrun] ok: report complete, nothing was killed or launched')
+  process.exit(0)
+}
 const first = launchApp('first launch')
 
 // 6) 起来了吗？起不来就再试一次（第二次失败只能让用户手动开）。

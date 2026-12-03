@@ -40,7 +40,7 @@ window.__ModuleLoader__.load({
 
     const RESTART_URL = '/dsh-reload-restart/restart'
     const PING_URL = '/dsh-reload-restart/ping'
-    const CLIENT_VERSION = '1.15.0'
+    const CLIENT_VERSION = '1.16.0'
 
     function api(path) {
       const relative = String(path).replace(/^\/+/, '')
@@ -56,6 +56,8 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
     const LOCALES = {
       'zh-CN': {
+        installBlockedTitle: '暂不能重启',
+        installBlocked: '插件正在安装或更新，等它完成后再试。装到一半重启会打断安装、留下损坏的依赖。',
         refreshLabel: '刷新',
         refreshAria: '刷新页面',
         restartLabel: '重启',
@@ -74,6 +76,8 @@ window.__ModuleLoader__.load({
         incompleteDescription: '应用没有关闭——上一轮重启可能没有完成。可以再点一次；若反复出现请查看 logs/dsh-reload-restart-*.log。',
       },
       en: {
+        installBlockedTitle: "Can't restart now",
+        installBlocked: 'A plugin install or update is running. Restarting mid-install would interrupt it and leave broken dependencies — try again once it finishes.',
         refreshLabel: 'Refresh',
         refreshAria: 'Refresh page',
         restartLabel: 'Restart',
@@ -92,6 +96,8 @@ window.__ModuleLoader__.load({
         incompleteDescription: 'The app did not close — the previous restart may not have finished. You can try again; if it keeps happening, check logs/dsh-reload-restart-*.log.',
       },
       ja: {
+        installBlockedTitle: '今は再起動できません',
+        installBlocked: 'プラグインのインストールまたは更新が実行中です。中断すると依存関係が壊れることがあるため、完了後に再度お試しください。',
         refreshLabel: '更新',
         refreshAria: 'ページを再読み込み',
         restartLabel: '再起動',
@@ -110,6 +116,8 @@ window.__ModuleLoader__.load({
         incompleteDescription: 'アプリは閉じられませんでした——前回の再起動が完了していない可能性があります。もう一度お試しください。繰り返し発生する場合は logs/dsh-reload-restart-*.log を確認してください。',
       },
       es: {
+        installBlockedTitle: 'No se puede reiniciar ahora',
+        installBlocked: 'Hay una instalación o actualización de plugin en curso. Reiniciar a mitad de instalación la interrumpiría y dejaría dependencias rotas; inténtalo cuando termine.',
         refreshLabel: 'Recargar',
         refreshAria: 'Recargar la página',
         restartLabel: 'Reiniciar',
@@ -128,6 +136,8 @@ window.__ModuleLoader__.load({
         incompleteDescription: 'La aplicación no se cerró — es posible que el reinicio anterior no se haya completado. Puede intentarlo de nuevo; si se repite, consulte logs/dsh-reload-restart-*.log.',
       },
       fr: {
+        installBlockedTitle: "Redémarrage impossible pour l'instant",
+        installBlocked: "Une installation ou mise à jour de plugin est en cours. Redémarrer maintenant l'interromprait et laisserait des dépendances cassées — réessayez une fois terminée.",
         refreshLabel: 'Actualiser',
         refreshAria: 'Actualiser la page',
         restartLabel: 'Redémarrer',
@@ -146,6 +156,8 @@ window.__ModuleLoader__.load({
         incompleteDescription: 'L\'application ne s\'est pas fermée — le redémarrage précédent n\'a peut-être pas abouti. Vous pouvez réessayer ; si cela se reproduit, consultez logs/dsh-reload-restart-*.log.',
       },
       de: {
+        installBlockedTitle: 'Neustart jetzt nicht möglich',
+        installBlocked: 'Eine Plugin-Installation oder ein Update läuft gerade. Ein Neustart würde sie unterbrechen und defekte Abhängigkeiten hinterlassen – bitte danach erneut versuchen.',
         refreshLabel: 'Neu laden',
         refreshAria: 'Seite neu laden',
         restartLabel: 'Neu starten',
@@ -164,6 +176,8 @@ window.__ModuleLoader__.load({
         incompleteDescription: 'Die App wurde nicht geschlossen — der vorherige Neustart wurde möglicherweise nicht abgeschlossen. Sie können es erneut versuchen; falls es wiederholt auftritt, prüfen Sie logs/dsh-reload-restart-*.log.',
       },
       ru: {
+        installBlockedTitle: 'Сейчас нельзя перезапустить',
+        installBlocked: 'Идёт установка или обновление плагина. Перезапуск посреди установки прервёт её и оставит повреждённые зависимости — повторите попытку после завершения.',
         refreshLabel: 'Обновить',
         refreshAria: 'Обновить страницу',
         restartLabel: 'Перезапуск',
@@ -182,6 +196,8 @@ window.__ModuleLoader__.load({
         incompleteDescription: 'Приложение не закрылось — возможно, предыдущий перезапуск не был завершён. Можно попробовать ещё раз; если проблема повторяется, проверьте logs/dsh-reload-restart-*.log.',
       },
       pt: {
+        installBlockedTitle: 'Não é possível reiniciar agora',
+        installBlocked: 'Há uma instalação ou atualização de plugin em andamento. Reiniciar no meio interromperia e deixaria dependências quebradas — tente novamente quando terminar.',
         refreshLabel: 'Recarregar',
         refreshAria: 'Recarregar a página',
         restartLabel: 'Reiniciar',
@@ -384,6 +400,14 @@ window.__ModuleLoader__.load({
             body: '{}',
           })
           if (!response.ok) {
+            // 409 installing＝插件安装进行中，宿主拒绝重启：不算异常失败，
+            // 换专属文案提示并把按钮恢复原状，等装完再点就是。
+            if (response.status === 409) {
+              restartButton.disabled = false
+              restartButton.textContent = t.restartLabel
+              alertDialog(t.installBlockedTitle, t.installBlocked)
+              return
+            }
             let reason = 'HTTP ' + response.status
             try {
               const payload = await response.json()
