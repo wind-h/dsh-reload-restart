@@ -1,6 +1,6 @@
 {
   "name": "dsh-reload-restart",
-  "version": "1.16.0",
+    "version": "1.16.1",
   "type": "module",
   "description": "Adds reload and restart buttons to the DeepSeek Harness desktop top menu bar.",
   "license": "MIT",
@@ -53,6 +53,6 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.0-rc.1 <0.3.0-0"
+    "dsh": ">=0.2.0-rc.1 <0.4.0-0"
   }
 }

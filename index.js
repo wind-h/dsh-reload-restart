@@ -329,6 +329,10 @@ export function apply(ctx) {
   const dispose = webServer.register({
     kind: 'exact',
     path: ROUTE,
+    // 0.3.0 起 webServer 路由 auth 默认 required（无 Peer 一律 401）。
+    // 我们的鉴权边界是自己的四道校验（回环/POST/自定义头/Sec-Fetch-Site），
+    // 不依赖 webserver 的 Peer 鉴权——显式声明 anonymous 恢复既有行为。
+    auth: 'anonymous',
     handler(req, res) {
       res.on('error', () => {})
       req.resume()
@@ -378,6 +382,7 @@ export function apply(ctx) {
   const disposePing = webServer.register({
     kind: 'exact',
     path: PING_ROUTE,
+    auth: 'anonymous',
     handler(req, res) {
       res.on('error', () => {})
       req.resume()

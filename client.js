@@ -28,11 +28,17 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     // 应用自带 UI 套件（基础 require 表成员；缺失时降级到原生 confirm/alert）。
+    // 0.2.3-alpha.2 起 ui-* 成为 immediately 动态插件包，推荐 specifier 带
+    // /client 后缀；裸包根 specifier 仍被 stripClientSuffix 兼容。两个都试。
     let primitives = null
     try {
-      primitives = require('@deepseek-ai/dsh-client-ui-primitives')
+      primitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
     } catch {
-      primitives = null
+      try {
+        primitives = require('@deepseek-ai/dsh-client-ui-primitives')
+      } catch {
+        primitives = null
+      }
     }
     const Modal = primitives && primitives.Modal
     const Button = primitives && primitives.Button
@@ -40,7 +46,7 @@ window.__ModuleLoader__.load({
 
     const RESTART_URL = '/dsh-reload-restart/restart'
     const PING_URL = '/dsh-reload-restart/ping'
-    const CLIENT_VERSION = '1.16.0'
+    const CLIENT_VERSION = '1.16.1'
 
     function api(path) {
       const relative = String(path).replace(/^\/+/, '')
